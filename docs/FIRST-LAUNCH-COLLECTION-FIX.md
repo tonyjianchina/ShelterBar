@@ -1,8 +1,8 @@
 # 首次启动误收纳修复说明
 
-- 分支：`feature/no-auto-shelter-on-first-launch`
+- 原开发分支：`feature/no-auto-shelter-on-first-launch`（已整合并清理）
 - 基线：`dbd19bf`（v0.5.14 / build 38）
-- 状态：本地修复与自动回归完成，尚未合并、发版或修改官网。
+- 状态：已合入 `main`（`42e2e87`）；当前本地安装包为 v0.5.15 / Build 40，尚未发布或修改官网。
 
 ## 根因与触发条件
 

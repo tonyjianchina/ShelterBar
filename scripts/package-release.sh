@@ -78,6 +78,8 @@ Apple Silicon (M1 及更新芯片)，macOS 14.0 或更新版本。
 收纳与恢复功能仍然可用。
 应用内提供“允许读取图标”和“打开设置”，授权后可能需要退出并重新打开。
 应用只显示在菜单栏，没有 Dock 图标和窗口；请留意右上角菜单栏的收纳箱图标。
+首次安装不会自动收纳图标，请手动拖入；升级保留已有配置。
+旧版本已误收纳的图标需手动拖回顶部。
 
 图标读取：使用 ScreenCaptureKit，仅截取与进程 PID、状态窗口及辅助功能
 （AX）范围严格匹配的单个状态图标。具有稳定应用与菜单项标识的小尺寸 PNG
@@ -109,6 +111,9 @@ Use “允许读取图标” (Allow icon access) or “打开设置” (Open Set
 You may need to quit and reopen ShelterBar after granting permission.
 ShelterBar runs only in the menu bar: no Dock icon and no window. Look for its
 archive-box icon at the top right of the menu bar.
+A fresh installation keeps all icons visible until you drag them into the shelf.
+Upgrades preserve your saved layout. Drag any previously auto-collected icons
+back to the menu bar manually.
 
 ScreenCaptureKit captures a single original status icon only after strictly
 matching its process PID, status window, and accessibility (AX) bounds. Small
