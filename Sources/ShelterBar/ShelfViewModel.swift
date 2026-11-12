@@ -20,8 +20,19 @@ private final class ShelfScanCompletion: @unchecked Sendable {
 
 private final class ShelfInventoryScanner: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.jensen.shelterbar.ax-inventory", qos: .userInitiated)
+    private let lock = NSLock()
+    private var isScanning = false
 
     func scan(source: any ShelfItemSource, budget: Duration) async -> ShelfItemScanResult {
+        // The watchdog only releases the caller; it cannot interrupt a blocked
+        // synchronous AX request. Keep the slot occupied until that request
+        // really exits, rather than queueing more expired walks on every poll.
+        let canStart = lock.withLock {
+            guard !isScanning else { return false }
+            isScanning = true
+            return true
+        }
+        guard canStart else { return ShelfItemScanResult(items: [], isComplete: false) }
         // Each synchronous AX request can outlive the cooperative deadline
         // by its messaging timeout (80ms in the real source). Leave room to
         // deliver gathered items before the hard watchdog returns an empty
@@ -30,7 +41,9 @@ private final class ShelfInventoryScanner: @unchecked Sendable {
         return await withCheckedContinuation { continuation in
             let completion = ShelfScanCompletion(continuation)
             queue.async {
-                completion.finish(source.items(deadline: deadline))
+                let result = source.items(deadline: deadline)
+                self.lock.withLock { self.isScanning = false }
+                completion.finish(result)
             }
             Task.detached(priority: .userInitiated) {
                 try? await Task.sleep(for: budget)
@@ -147,6 +160,12 @@ final class ShelfViewModel: ObservableObject {
         let result = await task.value
         guard !Task.isCancelled, generation == scanGeneration, hasAccessibilityPermission else { return }
         scanTask = nil
+        // Permission may have changed while the off-main AX walk was running.
+        // Do not republish stale actionable references until the next poll.
+        guard isTrusted() else {
+            refresh()
+            return
+        }
         apply(fresh: result.items, scanWasComplete: result.isComplete)
     }
 

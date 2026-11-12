@@ -26,6 +26,38 @@ private final class SlowFixtureSource: ShelfItemSource, @unchecked Sendable {
     }
 }
 
+/// Allows watchdog tests to hold a single AX walk without relying on sleep timing.
+private final class BlockedFixtureSource: ShelfItemSource, @unchecked Sendable {
+    private let condition = NSCondition()
+    private var blocked = true
+    private var callCount = 0
+    private var finishCount = 0
+    let entries: [ShelfItem]
+
+    init(entries: [ShelfItem]) { self.entries = entries }
+    var calls: Int { condition.withLock { callCount } }
+    var finished: Int { condition.withLock { finishCount } }
+
+    func release() {
+        condition.lock()
+        blocked = false
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    func items(deadline: ContinuousClock.Instant) -> ShelfItemScanResult {
+        condition.lock()
+        callCount += 1
+        let safetyDeadline = Date().addingTimeInterval(2)
+        while blocked {
+            if !condition.wait(until: safetyDeadline) { break }
+        }
+        finishCount += 1
+        condition.unlock()
+        return ShelfItemScanResult(items: entries, isComplete: true)
+    }
+}
+
 private struct DeadlineFixtureSource: ShelfItemSource {
     let entries: [ShelfItem]
 
@@ -459,4 +491,54 @@ func wrongProcessGlyphIsRejected() async {
     model.applyMenuBarIcons([MenuBarIconSnapshot(id: "sync", pid: getpid() + 1, image: unrelatedImage)])
     #expect(model.residentItems.first?.hasMenuBarIcon == false)
     #expect(model.residentItems.first?.icon !== unrelatedImage)
+}
+
+@Test("watchdog timeouts do not queue stale AX scans behind an unresponsive app")
+@MainActor
+func repeatedTimeoutsDoNotQueueInventoryScans() async {
+    let item = fixture("cached")
+    let source = BlockedFixtureSource(entries: [fixture("fresh")])
+    defer { source.release() }
+    let model = ShelfViewModel(source: source, isTrusted: { true }, isVisible: { _ in true })
+    model.remember(item)
+    model.refresh()
+
+    await model.reload(budget: .milliseconds(20))
+    for _ in 0..<5 { await model.reload(budget: .milliseconds(20)) }
+    #expect(model.residentItems.map(\.id) == ["cached"])
+    source.release()
+    for _ in 0..<100 where source.finished == 0 {
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    // Give any erroneously queued jobs an opportunity to run after release.
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(source.calls == 1)
+    #expect(model.residentItems.map(\.id) == ["cached"])
+
+    await model.reload()
+    #expect(source.calls == 2)
+    #expect(model.residentItems.map(\.id) == ["fresh"])
+}
+
+@Test("permission revoked during inventory scanning clears actionable entries")
+@MainActor
+func permissionRevokedDuringInventoryScanClearsItems() async {
+    let source = BlockedFixtureSource(entries: [fixture("fresh")])
+    defer { source.release() }
+    var trusted = true
+    let model = ShelfViewModel(source: source, isTrusted: { trusted }, isVisible: { _ in true })
+    model.remember(fixture("cached"))
+    model.refresh()
+    let reload = Task { @MainActor in await model.reload() }
+    for _ in 0..<100 where source.calls == 0 {
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(source.calls == 1)
+    trusted = false
+    source.release()
+    await reload.value
+    #expect(!model.hasAccessibilityPermission)
+    #expect(model.items.isEmpty)
+    #expect(model.residentItems.isEmpty)
+    #expect(model.allItems.isEmpty)
 }
