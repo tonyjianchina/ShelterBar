@@ -44,3 +44,17 @@ These changes are covered by deterministic blocked-source and permission-state
 fixtures, not live third-party UI sessions. Real menu opening, dragging,
 notch/multi-display interaction and permission prompts were not exercised. The
 production installed app was not restarted or replaced.
+
+## Follow-up: native Mac run (2026-11-12)
+
+- Launched the worktree's actual release app through native app control. Process listing confirmed the executable under this worktree's `dist/ShelterBar.app`, not merely the installed copy.
+- The live shelf appeared with `收纳栏，0 个图标`, `授予输入权限`, and `打开设置`. No permission was granted, revoked, or bypassed.
+- Opened the real shelf More menu and selected `刷新并恢复收纳`. The menu closed and the permission-gated empty shelf remained. This checks startup and the denied-permission UI, not a successful real inventory scan or a mid-scan permission revocation.
+- The real More menu also showed `更新失败，点击重试`. Did not retry or install updates.
+- A first inspection later returned `App quit`; both installed and test processes were absent at that point. No quit action had been issued, and no ShelterBar crash report was found. Cause remains unknown.
+- Relaunched the test app; after refresh, screenshot/AX requests timed out. A native 1-second `sample` showed its main thread waiting normally in the AppKit event loop, so these timeouts do not establish an app deadlock.
+- Hardware inventory confirmed three online non-mirrored displays: built-in 1512×982 logical, H27P6S 1920×1080 logical, DELL U2414H 1920×1080. Cross-display drag/placement was not verified because the test app lacks input permission and native inspection became unreliable.
+- Actual AX scan timeout recovery, permission revocation during a live scan, and third-party icon drag remain unverified on real UI. Existing deterministic tests cover the first two behaviors, but are not claimed as real-icon acceptance.
+- Restored the installed app via `/Applications/ShelterBar.app`; confirmed its process running. Terminated only the worktree test process and confirmed no test process remained. Did not replace the installed application or alter macOS security settings.
+
+To finish real-icon acceptance, the owner must authorize the test build's needed macOS input/accessibility permissions (and screen recording if icon rendering requires it), then permit a temporary permission-revocation test. Existing installation permissions do not currently make this ad-hoc test build operational.
