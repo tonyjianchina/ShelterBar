@@ -89,53 +89,54 @@ enum MenuBarCompositeGlyph {
             return CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
         }
         guard let ink = inkBounds() else { return nil }
-        // An overflowed item's stale AX rectangle can end at the system
-        // chevron. Stable pixels are not proof of ownership. Reject that
-        // mostly-empty, edge-clipped strip BEFORE cropping; a rejected
-        // capture never overwrites the last usable app glyph.
+        // A stale AX rectangle can include the system overflow chevron with a
+        // few points of background at the edge. A real off-center glyph has
+        // more padding. Measure it in points so Retina captures behave alike.
+        let scale = CGFloat(width) / logicalSize.width
         let left = ink.minX, right = CGFloat(width) - ink.maxX
-        guard !(ink.width < CGFloat(width) * 0.65
-            && abs(left - right) > max(6, CGFloat(width) * 0.18)) else { return nil }
+        let narrowAndOffCenter = ink.width < CGFloat(width) * 0.65
+            && abs(left - right) > max(6, CGFloat(width) * 0.18)
+        if narrowAndOffCenter, min(left, right) <= 6 * scale { return nil }
 
-        var removedCount = false
-        if hasCount, logicalSize.width > logicalSize.height {
-            // AX tells us whether this item carries a count. Keep its leading
-            // pictogram, separated from the text by a clear vertical gap. Do
-            // not impose this crop on ordinary wide logos or text-only items.
+        var cropToInk = narrowAndOffCenter
+        if !narrowAndOffCenter, hasCount, logicalSize.width > logicalSize.height {
+            // Crop a count only when a clear gap separates it from the glyph.
+            // An ambiguous numeric title leaves the captured artwork intact.
             let columns = (0..<width).map { x in
                 (0..<height).contains { y in pixels[(y * width + x) * 4 + 3] > 40 }
             }
             let start = Int(ink.minX)
             let minIcon = Int(Double(height) * 0.5), maxIcon = Int(Double(height) * 1.3)
-            let gap = max(2, Int(CGFloat(width) / logicalSize.width))
+            let gap = max(2, Int(scale))
             let upper = min(width - gap, start + maxIcon)
-            guard start + minIcon < upper else { return nil }
-            let candidates = (start + minIcon)..<upper
-            guard let split = candidates.first(where: { x in
-                columns[x..<(x + gap)].allSatisfy { !$0 } && columns[(x + gap)...].contains(true)
-            }) else { return nil }
-            for y in 0..<height { for x in split..<width {
-                    let i = (y * width + x) * 4
-                    for c in 0..<4 { pixels[i + c] = 0 }
-            } }
-            removedCount = true
+            if start + minIcon < upper {
+                let candidates = (start + minIcon)..<upper
+                if let split = candidates.first(where: { x in
+                    columns[x..<(x + gap)].allSatisfy { !$0 } && columns[(x + gap)...].contains(true)
+                }) {
+                    for y in 0..<height { for x in split..<width {
+                            let i = (y * width + x) * 4
+                            for c in 0..<4 { pixels[i + c] = 0 }
+                    } }
+                    cropToInk = true
+                }
+            }
         }
         guard let remaining = inkBounds(),
               let provider = CGDataProvider(data: Data(pixels) as CFData),
               let decoded = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                 bytesPerRow: width * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: info),
                 provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
-        if removedCount {
-            // Preserve original glyph scale and all vertical detail, then give
-            // the icon symmetrical horizontal padding instead of an empty bar.
-            let scale = CGFloat(width) / logicalSize.width
-            let padded = CGRect(x: max(0, floor(remaining.minX - 3 * scale)), y: 0,
-                                width: ceil(remaining.width + 6 * scale), height: CGFloat(height))
-            let crop = padded.intersection(CGRect(x: 0, y: 0, width: width, height: height))
-            guard let icon = decoded.cropping(to: crop) else { return nil }
-            return MenuBarGlyphImage.make(from: icon, logicalSize: CGSize(width: crop.width / scale, height: logicalSize.height))
-        }
-        return MenuBarGlyphImage.make(from: decoded, logicalSize: logicalSize)
+        guard cropToInk else { return MenuBarGlyphImage.make(from: decoded, logicalSize: logicalSize) }
+        // Preserve the glyph's original scale and all vertical detail.
+        let pad = 3 * scale
+        let cropLeft = max(0, floor(remaining.minX - pad))
+        let cropRight = min(CGFloat(width), ceil(remaining.maxX + pad))
+        let crop = CGRect(x: cropLeft, y: 0, width: cropRight - cropLeft, height: CGFloat(height))
+        guard let icon = decoded.cropping(to: crop) else { return nil }
+        return MenuBarGlyphImage.make(
+            from: icon,
+            logicalSize: CGSize(width: crop.width / scale, height: logicalSize.height)
+        )
     }
-
 }

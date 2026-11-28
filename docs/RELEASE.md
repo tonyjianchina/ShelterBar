@@ -32,7 +32,7 @@
 
 ### 应用内更新
 
-ShelterBar 启动后会读取 GitHub Releases API（包含 pre-release）。候选发布版本不得低于已安装版本，且包内 `CFBundleVersion` 构建号更高时，会自动下载并安装同一 release 中的 Apple Silicon ZIP 和 `SHA256SUMS`；这也支持同一营销版本的更高构建。收纳栏的“更多”菜单也有“检查更新”；手动触发允许重新下载并安装完全相同的当前最新构建，但不允许降级版本或构建号。
+ShelterBar 启动后会读取 GitHub Releases API（包含 pre-release），下载候选版的 Apple Silicon ZIP 和 `SHA256SUMS` 进行验证。候选版本至少与已安装版本相同且 `CFBundleVersion` 构建号更高时才会安装，同一版本的更高构建也可以升级。收纳栏的「更多 → 检查更新」使用相同的安装条件。已验证过的当前版本仅刷新发行列表，并提示已是最新版。
 
 替换前必须同时通过：
 
