@@ -16,18 +16,23 @@ if ! "$dmg_python" -c 'import ds_store, mac_alias' 2>/dev/null; then
     exit 1
 fi
 
-# Releases are signed with a stable self-signed identity ("ShelterBar Self-Signed")
-# so the designated requirement stays constant and users' TCC grants survive
-# updates. Its private key lives only in the maintainer's keychain (+ offline
-# .p12 backup); never commit it. Set SHELTERBAR_RELEASE_CODESIGN_IDENTITY=- to
-# fall back to ad-hoc explicitly.
-release_identity=${SHELTERBAR_RELEASE_CODESIGN_IDENTITY:-"ShelterBar Self-Signed"}
-if [ "$release_identity" != - ] && ! security find-identity -p codesigning \
-        | grep -Fq "\"$release_identity\""; then
-    echo "Release signing identity '$release_identity' not found in the keychain." >&2
-    echo "Restore it from the .p12 backup (see docs/RELEASE.md); refusing to ship a build with a different requirement." >&2
+# Release credentials stay in the existing keychain profile. Never pass API
+# credentials to this script or create replacement identities automatically.
+release_identity=${SHELTERBAR_RELEASE_CODESIGN_IDENTITY:-"Developer ID Application: jian tony (5UKPG93ACW)"}
+case "$release_identity" in
+    "Developer ID Application:"*) ;;
+    *) echo "A notarized release requires a Developer ID Application identity." >&2; exit 1 ;;
+esac
+if ! security find-identity -v -p codesigning | grep -Fq "\"$release_identity\""; then
+    echo "Required Developer ID signing identity is unavailable; stopping." >&2
     exit 1
 fi
+if [ -e "$release_dir/$asset_name.dmg" ] || [ -e "$release_dir/$asset_name.zip" ]; then
+    echo "Release artifacts already exist; refusing to overwrite them." >&2
+    exit 1
+fi
+notary_dir="$release_dir/notarization"
+mkdir -p "$notary_dir"
 SHELTERBAR_CODESIGN_IDENTITY=$release_identity SHELTERBAR_CODESIGN_CERT_NAME=$release_identity \
     "$project_dir/scripts/build-app.sh" release
 if [ "$release_identity" != - ] && [ -n "${SHELTERBAR_EXPECTED_DR:-}" ]; then
@@ -61,6 +66,15 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# First obtain an app ticket. The temporary ZIP is only the notary input;
+# create the distributable ZIP after stapling the app.
+ditto -c -k --sequesterRsrc --keepParent "$app_dir" "$notary_dir/ShelterBar-app.zip"
+python3 "$project_dir/scripts/notarize-artifact.py" \
+    "$notary_dir/ShelterBar-app.zip" "$notary_dir/app"
+xcrun stapler staple "$app_dir"
+xcrun stapler validate "$app_dir"
+spctl --assess -vv --type execute "$app_dir"
+
 mkdir -p "$work_dir/image/.background" "$work_dir/artifacts" "$mount_dir"
 ditto "$app_dir" "$work_dir/image/ShelterBar.app"
 ln -s /Applications "$work_dir/image/Applications"
@@ -74,7 +88,7 @@ Apple Silicon (M1 及更新芯片)，macOS 14.0 或更新版本。
 安装：将 ShelterBar.app 拖入 Applications，然后推出磁盘映像。
 打开“应用程序”中的 ShelterBar，按提示在“系统设置 → 隐私与安全性”
 中开启辅助功能和输入监控。辅助功能生效后，应用会立即询问“屏幕录制”；它仅用于
-读取原始菜单栏状态图标，可以拒绝或稍后开启。未授权时使用占位图标，
+读取原始菜单栏状态图标，可以拒绝或稍后开启。未授权时优先显示应用图标，
 收纳与恢复功能仍然可用。
 应用内提供“允许读取图标”和“打开设置”，授权后可能需要退出并重新打开。
 应用只显示在菜单栏，没有 Dock 图标和窗口；请留意右上角菜单栏的收纳箱图标。
@@ -87,24 +101,19 @@ Apple Silicon (M1 及更新芯片)，macOS 14.0 或更新版本。
 图标在浅色收纳栏上加衬底，均保持比例。只有当前可见且尚未缓存的稳定图标才会
 读取；缓存命中后的周期扫描不会再截图或重新检查录屏权限。首次读取失败也会记入
 本地负缓存，后台轮询和重启不会反复录屏；只有点击“刷新并恢复收纳”才会再尝试。
-失败时保留上次成功图像，没有可用图像时显示占位图标，不会中断收纳。
+失败时保留上次成功图像，没有缓存时优先显示应用图标，不会中断收纳。
 原始图标捕获与第三方图标移动的完整兼容性，仍待授权后的真实会话验证。
 
-本版本使用固定自签名证书“ShelterBar Self-Signed”签名，没有 Developer ID
-签名或 Apple 公证。从 v0.5.6 及更早（ad-hoc）版本升级，需要重新授予一次辅助
-功能、输入监控和屏幕录制；之后的更新会保留授权。
-第一次打开：在访达“应用程序”里双击 ShelterBar。因为没有经过 Apple 公证，
-系统会拦下；先点“完成”，再到“系统设置 → 隐私与安全性”，往下滚到“安全性”，
-点“仍要打开”，再确认“打开”。macOS 15 起右键“打开”已不能绕过。
-请先核实下载来源及 SHA256 校验值；受管理设备可能不提供该选项。
-每次下载只需放行一次。
-Apple 官方说明：https://support.apple.com/zh-cn/102445
+本版本使用 Developer ID Application 签名，并经过 Apple 公证。
+从 v0.5.14 或更早的自签名版本升级，请手动安装：旧版更新器不接受新证书。
+更换签名证书后，需要重新授予辅助功能、输入监控及所需的屏幕录制权限。
+请核实下载来源及 SHA256 校验值。
 
 Install: drag ShelterBar.app to Applications, then eject this disk image.
 Open ShelterBar from Applications and allow Accessibility and Input Monitoring.
 Once Accessibility is granted, the app
 immediately asks for optional Screen Recording to show original status icons;
-placeholders are used without it.
+the shelf uses the app icon when available.
 Use “允许读取图标” (Allow icon access) or “打开设置” (Open Settings) in the app.
 You may need to quit and reopen ShelterBar after granting permission.
 ShelterBar runs only in the menu bar: no Dock icon and no window. Look for its
@@ -121,20 +130,16 @@ retain their colors (light ones get a contrast plate). Aspect ratios are preserv
 Only visible stable items missing a cached glyph are captured. Periodic scans
 with a cache hit neither capture again nor recheck Screen Recording permission.
 A failed refresh retains the last successful image. If no capture is available,
-the shelf uses a placeholder without interrupting collection or restoration.
+the shelf uses the app icon when available. Collection and restoration remain available.
 Full original-icon and native third-party movement compatibility still requires
 validation in an authorized macOS session.
 
-This release is signed with the fixed self-signed "ShelterBar Self-Signed"
-certificate, without Developer ID signing or Apple notarization. Upgrading from
-an ad-hoc build (v0.5.6 or earlier) needs one re-grant of Accessibility, Input
-Monitoring and Screen Recording; later updates keep them.
-macOS blocks the first launch because the app is not notarized: click Done, then
-open System Settings > Privacy & Security, scroll to Security, click Open Anyway
-and confirm Open. Control-click > Open no longer bypasses this on macOS 15+.
-Verify the download source and SHA256 first. Approve once per download.
-Managed devices may not offer an exception. Do not disable Gatekeeper.
-Apple guidance: https://support.apple.com/102445
+This release uses Developer ID Application signing and Apple notarization.
+Install manually when upgrading from v0.5.14 or earlier: the old updater pins
+its self-signed certificate and cannot accept this new signing identity.
+After switching certificates, re-grant Accessibility, Input Monitoring and any
+Screen Recording access you need. Verify the download source and SHA256.
+
 INSTALL
 
 ditto -c -k --sequesterRsrc --keepParent "$app_dir" "$work_dir/artifacts/$asset_name.zip"
@@ -172,6 +177,14 @@ hdiutil convert "$readwrite_image" \
     -ov \
     -o "$work_dir/artifacts/$asset_name.dmg" >/dev/null
 
+# The website download is a signed, notarized and stapled DMG.
+codesign --force --sign "$release_identity" --timestamp "$work_dir/artifacts/$asset_name.dmg"
+python3 "$project_dir/scripts/notarize-artifact.py" \
+    "$work_dir/artifacts/$asset_name.dmg" "$notary_dir/dmg"
+xcrun stapler staple "$work_dir/artifacts/$asset_name.dmg"
+xcrun stapler validate "$work_dir/artifacts/$asset_name.dmg"
+spctl --assess -vv --type open --context context:primary-signature "$work_dir/artifacts/$asset_name.dmg"
+
 # Check the artifacts themselves, not just the source app.
 hdiutil verify "$work_dir/artifacts/$asset_name.dmg"
 hdiutil attach "$work_dir/artifacts/$asset_name.dmg" -readonly -nobrowse \
@@ -183,6 +196,7 @@ test -f "$mount_dir/.background/ShelterBar.png"
 test -f "$mount_dir/.background/INSTALL.txt"
 "$dmg_python" "$project_dir/Tools/DMGLayout.py" "$mount_dir" --verify
 codesign --verify --strict --verbose=2 "$mount_dir/ShelterBar.app"
+xcrun stapler validate "$mount_dir/ShelterBar.app"
 cmp "$app_dir/Contents/MacOS/ShelterBar" "$mount_dir/ShelterBar.app/Contents/MacOS/ShelterBar"
 cmp "$app_dir/Contents/Info.plist" "$mount_dir/ShelterBar.app/Contents/Info.plist"
 hdiutil detach "$mount_dir" -quiet
@@ -190,6 +204,7 @@ mounted=no
 
 ditto -x -k "$work_dir/artifacts/$asset_name.zip" "$work_dir/unzipped"
 codesign --verify --strict --verbose=2 "$work_dir/unzipped/ShelterBar.app"
+xcrun stapler validate "$work_dir/unzipped/ShelterBar.app"
 cmp "$app_dir/Contents/MacOS/ShelterBar" "$work_dir/unzipped/ShelterBar.app/Contents/MacOS/ShelterBar"
 cmp "$app_dir/Contents/Info.plist" "$work_dir/unzipped/ShelterBar.app/Contents/Info.plist"
 (

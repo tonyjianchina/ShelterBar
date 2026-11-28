@@ -22,7 +22,10 @@ private final class ShelfInventoryScanner: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.jensen.shelterbar.ax-inventory", qos: .userInitiated)
 
     func scan(source: any ShelfItemSource, budget: Duration) async -> ShelfItemScanResult {
-        let deadline = ContinuousClock.now + budget
+        // The last synchronous AX request can outlive the cooperative
+        // deadline by its messaging timeout. Leave room to deliver the
+        // items already found before the hard watchdog fires.
+        let deadline = ContinuousClock.now + budget - min(.milliseconds(100), budget / 4)
         return await withCheckedContinuation { continuation in
             let completion = ShelfScanCompletion(continuation)
             queue.async {
@@ -97,6 +100,11 @@ final class ShelfViewModel: ObservableObject {
         Set(defaults.stringArray(forKey: "shelf.collectedItems") ?? []).union(sessionCollected)
     }
 
+    var isLayoutRestorePaused: Bool {
+        get { defaults.bool(forKey: "shelf.isLayoutRestorePaused") }
+        set { defaults.set(newValue, forKey: "shelf.isLayoutRestorePaused") }
+    }
+
     /// The most recent operation-level snapshot. Callers may re-read live AX
     /// frames from its references without walking every running application.
     func scan() -> [ShelfItem] { allItems.sorted { $0.id < $1.id } }
@@ -156,7 +164,8 @@ final class ShelfViewModel: ObservableObject {
         for (id, old) in knownItems where byID[id] == nil
             && (!scanWasComplete || collectedIDs.contains(id)) {
             guard old.application?.isTerminated != true else { continue }
-            if !scanWasComplete {
+            // MenuBarAgent can remove a hidden icon from AX entirely.
+            if !scanWasComplete || isLogicallyHidden(old) {
                 byID[id] = old
             } else if let frame = old.menuBarReference.currentFrame(), frame.width > 1 {
                 old.menuBarReference.frame = frame
@@ -180,7 +189,7 @@ final class ShelfViewModel: ObservableObject {
                 item.icon = cached
                 item.hasMenuBarIcon = true
             } else {
-                item.icon = MenuBarIconPresentation.placeholder(accessibilityDescription: item.title)
+                item.icon = MenuBarIconPresentation.fallbackIcon(for: item.application, title: item.title)
                 item.hasMenuBarIcon = false
             }
             byID[id] = item
@@ -197,6 +206,10 @@ final class ShelfViewModel: ObservableObject {
         items = ordered.filter {
             collectedIDs.contains($0.id)
                 && (isLogicallyHidden($0) || !isVisible($0.menuBarReference.frame))
+        }.map { item in
+            var displayed = item
+            displayed.icon = MenuBarIconPresentation.shelfIcon(for: item)
+            return displayed
         }
         residentItems = ordered.filter {
             !isLogicallyHidden($0) && isVisible($0.menuBarReference.frame)
@@ -228,7 +241,9 @@ final class ShelfViewModel: ObservableObject {
             if captured.contains(token) {
                 attemptedCaptureTokens.remove(token)
                 iconStore?.clearCaptureFailure(for: item.id)
-            } else {
+            } else if !isLogicallyHidden(item), isVisible(item.menuBarReference.frame) {
+                // MenuBarAgent can hide pixels while retaining the AX frame.
+                // A hidden item can still yield a glyph when later revealed.
                 attemptedCaptureTokens.insert(token)
                 if item.hasPersistentIdentity {
                     iconStore?.recordCaptureFailure(for: item.id)
@@ -270,7 +285,7 @@ final class ShelfViewModel: ObservableObject {
         }
     }
     func item(withID id: String) -> ShelfItem? { knownItems[id] }
-    /// Shelf items that show only a placeholder (no live or persisted glyph).
+    /// Shelf items with no live or persisted status glyph.
     var itemsMissingIcons: [ShelfItem] { items.filter { !$0.hasMenuBarIcon } }
 
     private func captureToken(for item: ShelfItem) -> String {

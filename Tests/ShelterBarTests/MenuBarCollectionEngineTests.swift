@@ -16,6 +16,7 @@ private final class EngineFixtureSource: ShelfItemSource, @unchecked Sendable {
 @MainActor
 private final class EngineFixtureDriver: MenuBarLayoutDriving {
     var isCollapsed = false
+    var usesBundleVisibility = false
     var transitionRegion: CGRect? = CGRect(x: 0, y: 0, width: 1200, height: 30)
     var placements: [String: MenuBarPlacement] = [:]
     var revealCount = 0
@@ -137,20 +138,81 @@ func engineIgnoresUnmanagedAXRemnant() async {
     #expect(source.calls == 1)
     #expect(driver.revealCount == 0)
     let collected = await engine.perform(.setPlacement(id: "vpn", placement: .collected))
-    #expect(source.calls == 2)
+    #expect(source.calls == 3)
     #expect(collected.didChangeLayout)
     #expect(engine.phase == .idle)
     #expect(model.collectedIDs == ["vpn"])
     #expect(driver.moves == [PlannedMenuBarMove(id: "vpn", placement: .collected)])
 
-    // A previously unavailable item becoming visible is new to the managed
-    // inventory, not permanently ignored because its stale AX entry was seen.
+    // A previously unavailable item becomes visible and manually draggable.
     driver.placements["lark-remnant"] = .resident
     remnant.menuBarReference.frame = CGRect(x: 950, y: 5, width: 56, height: 24)
     let appeared = await engine.perform(.reconcile(.poll))
-    #expect(source.calls == 3)
-    #expect(appeared.didChangeLayout)
-    #expect(model.collectedIDs == ["vpn", "lark-remnant"])
+    #expect(source.calls == 4)
+    #expect(appeared == .ignored)
+    #expect(model.collectedIDs == ["vpn"])
+    #expect(model.residentItems.map(\.id) == ["lark-remnant"])
+    #expect(driver.moves == [PlannedMenuBarMove(id: "vpn", placement: .collected)])
+}
+
+@Test("a second drag in the same shelf uses the positions after the first collection")
+@MainActor
+func engineUsesNewFramesForConsecutiveDrags() async throws {
+    let suite = "ShelterBarEngineTests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let source = EngineFixtureSource()
+    let wechat = engineFixture("wechat", hidden: false)
+    let muse = engineFixture("muse", hidden: false)
+    muse.menuBarReference.frame.origin.x = 800
+    let shiftedMuse = engineFixture("muse", hidden: false)
+    shiftedMuse.menuBarReference.frame.origin.x = 850
+    source.entries = [wechat, muse]
+    let driver = EngineFixtureDriver()
+    driver.placements = ["wechat": .resident, "muse": .resident]
+    let model = ShelfViewModel(source: source, defaults: defaults,
+                              isTrusted: { true }, isVisible: { $0.minX >= 0 },
+                              isLogicallyHidden: { driver.placements[$0.id] == .collected })
+    driver.onCollapse = { [weak driver] in
+        source.entries = [wechat, shiftedMuse].filter { driver?.placements[$0.id] == .resident }
+    }
+    let engine = MenuBarCollectionEngine(model: model, driver: driver, capture: { _ in [] },
+        accessibilityGranted: { true }, screenCaptureGranted: { false })
+
+    let monitor = MenuBarDragMonitor(hasEventAccess: { true })
+    try #require(monitor.refreshPermission())
+    var lastOutcome: MenuBarDragGesture.Outcome?
+    monitor.onOutcome = { lastOutcome = $0 }
+    let shelf = CGRect(x: 500, y: 35, width: 450, height: 74)
+
+    func consume(_ type: CGEventType, at point: CGPoint) -> Bool {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type,
+                            mouseCursorPosition: point, mouseButton: .left)!
+        event.flags = []
+        return monitor.consume(type, event: event)
+    }
+
+    _ = await engine.perform(.reconcile(.shelfOpened))
+    monitor.update(isEnabled: true, items: model.residentItems, shelfFrame: shelf)
+    try #require(consume(.leftMouseDown, at: CGPoint(x: 912, y: 12)))
+    try #require(consume(.leftMouseDragged, at: CGPoint(x: 900, y: 65)))
+    try #require(consume(.leftMouseUp, at: CGPoint(x: 900, y: 65)))
+    try #require(lastOutcome == .collect("wechat"))
+    let firstMove = await engine.perform(.setPlacement(id: "wechat", placement: .collected))
+    try #require(firstMove.didChangeLayout)
+    #expect(model.items.map(\.id) == ["wechat"])
+
+    // macOS moves the remaining icon into a different slot. Keep the same
+    // monitor and shelf session, and use the inventory from the first drop.
+    monitor.update(isEnabled: true, items: model.residentItems, shelfFrame: shelf)
+    #expect(!consume(.leftMouseDown, at: CGPoint(x: 812, y: 12)))
+    try #require(consume(.leftMouseDown, at: CGPoint(x: 862, y: 12)))
+    try #require(consume(.leftMouseDragged, at: CGPoint(x: 860, y: 65)))
+    try #require(consume(.leftMouseUp, at: CGPoint(x: 860, y: 65)))
+    try #require(lastOutcome == .collect("muse"))
+    let secondMove = await engine.perform(.setPlacement(id: "muse", placement: .collected))
+    #expect(secondMove.didChangeLayout)
+    #expect(Set(model.items.map(\.id)) == ["wechat", "muse"])
 }
 
 @Test("collection is not persisted if the driver cannot preserve the visible entry")
@@ -391,9 +453,42 @@ private func engineFixture(_ id: String, hidden: Bool, stable: Bool = true) -> S
     )
 }
 
-@Test("the engine adopts a newly hidden item without revealing or moving the menu bar")
+@Test("opening a fresh shelf after permissions are granted keeps all existing icons visible",
+      arguments: [0, 1])
 @MainActor
-func engineAdoptsNewHiddenItemInPlace() async {
+func engineFirstOpenKeepsDiscoveredIconsResident(initialCount: Int) async {
+    let suite = "ShelterBarFirstOpenTests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let source = EngineFixtureSource()
+    var granted = false
+    let model = ShelfViewModel(source: source, defaults: defaults,
+        isTrusted: { granted }, isVisible: { $0.minX >= 0 })
+    let driver = EngineFixtureDriver()
+    let ids = ["muse", "remote", "chat", "magpie", "vortex"]
+    driver.placements = Dictionary(uniqueKeysWithValues: ids.map { ($0, .resident) })
+    let engine = MenuBarCollectionEngine(model: model, driver: driver, capture: { _ in [] },
+        accessibilityGranted: { granted }, screenCaptureGranted: { false })
+
+    _ = await engine.perform(.reconcile(.launch))
+    granted = true
+    source.entries = ids.prefix(initialCount).map { engineFixture($0, hidden: false) }
+    _ = await engine.perform(.reconcile(.poll))
+    source.entries = ids.map { engineFixture($0, hidden: false) }
+
+    let opened = await engine.perform(.reconcile(.shelfOpened))
+
+    #expect(opened == .ignored)
+    #expect(driver.moves.isEmpty)
+    #expect(driver.collapseCount == 0)
+    #expect(model.items.isEmpty)
+    #expect(Set(model.residentItems.map(\.id)) == Set(ids))
+    #expect(defaults.object(forKey: "shelf.collectedItems") == nil)
+}
+
+@Test("an unsaved item found on the hidden side is restored to the menu bar")
+@MainActor
+func engineRestoresNewUnsavedHiddenItem() async {
     let suite = "ShelterBarEngineTests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -423,10 +518,10 @@ func engineAdoptsNewHiddenItemInPlace() async {
     let outcome = await engine.perform(.reconcile(.poll))
 
     #expect(outcome.didChangeLayout)
-    #expect(driver.revealCount == 0)
-    #expect(driver.moves.isEmpty)
-    #expect(model.collectedIDs == ["new-chat"])
-    #expect(model.items.map(\.id) == ["new-chat"])
+    #expect(driver.moves == [PlannedMenuBarMove(id: "new-chat", placement: .resident)])
+    #expect(!driver.isCollapsed)
+    #expect(model.collectedIDs.isEmpty)
+    #expect(model.items.isEmpty)
 }
 
 @Test("screen capture is optional when restoring a saved collected item")
@@ -497,9 +592,9 @@ func engineShieldsPhysicalReconciliation() async {
     #expect(transition.dismissed == 1)
 }
 
-@Test("a newly launched visible status item is moved into the collected section")
+@Test("a newly launched visible status item stays resident until explicitly collected")
 @MainActor
-func engineCollectsNewVisibleItem() async {
+func engineKeepsNewVisibleItemResident() async {
     let suite = "ShelterBarEngineTests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -526,19 +621,27 @@ func engineCollectsNewVisibleItem() async {
 
     let outcome = await engine.perform(.reconcile(.poll))
 
-    #expect(outcome.message == "已自动收纳 1 个新增图标。")
+    #expect(outcome == .ignored)
+    #expect(driver.moves.isEmpty)
+    #expect(model.collectedIDs.isEmpty)
+    #expect(driver.placements["new-vpn"] == .resident)
+
+    let collected = await engine.perform(.setPlacement(id: "new-vpn", placement: .collected))
+
+    #expect(collected.didChangeLayout)
     #expect(driver.moves == [PlannedMenuBarMove(id: "new-vpn", placement: .collected)])
     #expect(driver.collapseCount == 1)
     #expect(model.collectedIDs == ["new-vpn"])
     #expect(model.items.map(\.id) == ["new-vpn"])
 }
 
-@Test("a failed automatic move reveals everything and does not persist collection")
+@Test("a failed saved-layout restore reveals everything and preserves the saved collection")
 @MainActor
-func engineDoesNotPersistFailedAutomaticMove() async {
+func enginePreservesCollectionAfterFailedSavedRestore() async {
     let suite = "ShelterBarEngineTests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(["new-vpn"], forKey: "shelf.collectedItems")
     let source = EngineFixtureSource()
     source.entries = [engineFixture("resident", hidden: false)]
     let model = ShelfViewModel(
@@ -564,7 +667,7 @@ func engineDoesNotPersistFailedAutomaticMove() async {
     let outcome = await engine.perform(.reconcile(.poll))
 
     #expect(outcome.message == "部分收纳图标未能移动，已展开菜单栏。")
-    #expect(model.collectedIDs.isEmpty)
+    #expect(model.collectedIDs == ["new-vpn"])
     #expect(driver.isCollapsed == false)
     #expect(engine.phase == .degraded("部分收纳图标未能移动，已展开菜单栏。"))
 
@@ -878,7 +981,7 @@ func engineKeepsGlyphWhenCollectionImmediatelyHidesItem() async {
     #expect(model.items.first?.icon === glyph)
 }
 
-@Test("show all pauses polling until an explicit refresh restores collection")
+@Test("show all survives opening the shelf, display changes, and relaunch until explicit refresh")
 @MainActor
 func engineRevealAllThenRestore() async {
     let suite = "ShelterBarEngineTests.\(UUID().uuidString)"
@@ -906,13 +1009,56 @@ func engineRevealAllThenRestore() async {
     _ = await engine.perform(.reconcile(.launch))
 
     _ = await engine.perform(.revealAll)
+    let reopened = await engine.perform(.reconcile(.shelfOpened))
+    #expect(reopened == .ignored)
+    #expect(!driver.isCollapsed)
     let poll = await engine.perform(.reconcile(.poll))
-    let restored = await engine.perform(.reconcile(.userRefresh))
+    engine.cancelAndReveal()
+    let screenChange = await engine.perform(.reconcile(.screenChanged))
 
     #expect(poll == .ignored)
+    #expect(screenChange == .ignored)
+    #expect(!driver.isCollapsed)
+
+    let restartedModel = ShelfViewModel(source: source, defaults: defaults,
+        isTrusted: { true }, isVisible: { $0.minX >= 0 })
+    let restartedEngine = MenuBarCollectionEngine(model: restartedModel, driver: driver,
+        capture: { _ in [] }, accessibilityGranted: { true }, screenCaptureGranted: { false })
+    let launched = await restartedEngine.perform(.reconcile(.launch))
+    #expect(launched == .ignored)
+    #expect(!driver.isCollapsed)
+    #expect(driver.collapseCount == 0)
+
+    let restored = await restartedEngine.perform(.reconcile(.userRefresh))
+
     #expect(restored.didChangeLayout)
     #expect(driver.isCollapsed)
-    #expect(model.collectedIDs == ["vpn"])
+    #expect(restartedModel.collectedIDs == ["vpn"])
+}
+
+@Test("a manual drag in show-all mode collects just that item and leaves saved icons visible",
+      arguments: [false, true])
+@MainActor
+func engineManualCollectDoesNotResumePausedLayout(usesBundleVisibility: Bool) async {
+    let (model, driver, defaults, suite) = activationFixture(collected: ["vpn"], resident: ["muse"])
+    defer { defaults.removePersistentDomain(forName: suite) }
+    driver.usesBundleVisibility = usesBundleVisibility
+    let engine = MenuBarCollectionEngine(model: model, driver: driver, capture: { _ in [] },
+        accessibilityGranted: { true }, screenCaptureGranted: { false })
+    _ = await engine.perform(.reconcile(.launch))
+    _ = await engine.perform(.revealAll)
+    driver.placements["vpn"] = .resident
+    model.item(withID: "vpn")?.menuBarReference.frame.origin.x = 900
+
+    let dragged = await engine.perform(.setPlacement(id: "muse", placement: .collected))
+    let polled = await engine.perform(.reconcile(.poll))
+
+    #expect(dragged.didChangeLayout)
+    #expect(polled == .ignored)
+    #expect(driver.placements == ["vpn": .resident, "muse": .collected])
+    #expect(driver.moves == [PlannedMenuBarMove(id: "muse", placement: .collected)])
+    #expect(driver.recoveryHistory == (usesBundleVisibility ? [[]] : []))
+    #expect(model.collectedIDs == ["vpn", "muse"])
 }
 
 @Test("activating a hidden item reveals it, opens its menu, and restows after the menu closes")
@@ -1156,8 +1302,13 @@ func engineDefersBackgroundWorkWhileMenuBarIsAutoHidden() async {
     #expect(engine.phase == .idle)
     #expect(model.collectedIDs == ["uu"])
 
-    // Opening the shelf is user-initiated, so the bar may be shown to move.
-    _ = await engine.perform(.reconcile(.shelfOpened))
+    let opened = await engine.perform(.reconcile(.shelfOpened))
+    #expect(opened == .ignored)
+    #expect(driver.moves.isEmpty)
+    #expect(driver.revealCount == 0)
+
+    // The explicit restore command may show the auto-hidden bar.
+    _ = await engine.perform(.reconcile(.userRefresh))
     #expect(driver.moves == [PlannedMenuBarMove(id: "uu", placement: .collected)])
     #expect(driver.revealPermissionDuringMoves == [true])
     #expect(driver.mayRevealAutoHiddenMenuBar == false)
@@ -1220,6 +1371,40 @@ func engineKeepsItemRevealedWhileMenuIsOpen() async {
     #expect(driver.collectedOrder(model.scan()) == ["uu", "muse"])
     #expect(model.collectedIDs == ["uu", "muse"])
     #expect(engine.phase == .idle)
+}
+
+@Test("a hosted status item returns without revealing its neighbors when their AX positions are stale",
+      arguments: [false, true])
+@MainActor
+func engineRestoresHostedItemWithoutExpanding(visibleOrderKnown: Bool) async {
+    let (model, driver, defaults, suite) = activationFixture(collected: ["muse", "magpie"])
+    defer { defaults.removePersistentDomain(forName: suite) }
+    driver.usesBundleVisibility = true
+    driver.hiddenOrder = visibleOrderKnown ? ["muse", "magpie"] : []
+    let engine = MenuBarCollectionEngine(
+        model: model, driver: driver, capture: { _ in [] },
+        accessibilityGranted: { true }, screenCaptureGranted: { false },
+        press: { item in
+            #expect(item.id == "muse")
+            #expect(driver.placements["magpie"] == .collected)
+            driver.events.append("press")
+            return true
+        },
+        awaitMenuClosed: { _ in
+            driver.events.append("closed")
+            driver.hiddenOrder = ["magpie", "muse"]
+        }
+    )
+    _ = await engine.perform(.reconcile(.launch))
+
+    let outcome = await engine.perform(.activate(id: "muse"))
+
+    #expect(outcome.shouldDismissShelf)
+    #expect(driver.events == ["borrow muse", "press", "closed", "return muse before divider"])
+    #expect(driver.revealCount == 0)
+    #expect(driver.collapseCount == 0)
+    #expect(driver.moves.isEmpty)
+    #expect(driver.placements == ["muse": .collected, "magpie": .collected])
 }
 
 @Test("when the single-item move fails, expanding the hidden section is the last resort")

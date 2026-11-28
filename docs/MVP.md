@@ -39,16 +39,18 @@ permission changes may require quitting and reopening ShelterBar.
 Visible icons are captured, and hidden icons receive refresh attempts while the
 shelf is open. The periodic task does not capture while the shelf is closed.
 A failed refresh preserves the last successful image. If no capture is available,
-the shelf uses a placeholder and collection continues. Cached snapshots do not guarantee immediate
+the shelf uses the app icon when available and collection continues. Cached snapshots do not guarantee immediate
 updates for every animated or changing status.
 
-Top-item drag interception is enabled only while the shelf is visible; the
-event tap can remain installed while the shelf is closed.
-It is installed and re-enabled only while Accessibility, event listening, and
-event synthesis are all authorized. Permission loss cancels the active gesture
-and releases physical input. It has a cached hit map, skips tagged synthetic events, and does no AX queries
-in the event callback. An AppKit dragging source reports shelf-item releases in
-the top-right menu-bar area even though other apps cannot accept our drag data.
+Top-item drag interception is active while the shelf is visible and ready for
+a gesture. Closing the shelf releases the event tap once any tracked gesture
+ends. Accessibility, event listening, and event posting are checked before
+installation and periodically while the tap is active. The tap uses a dedicated
+run loop and cached permission and hit-test state. Losing permission cancels the
+gesture and removes the tap. After the system disables the tap, reopening the
+shelf starts a new permission check. An AppKit dragging source reports
+shelf-item releases in the top-right menu-bar area even though other apps cannot
+accept our drag data.
 
 A single movement operation reveals the collection boundary (a separate 3 pt
 status item left of the fixed-width archive handle), requests a native Command
@@ -63,14 +65,16 @@ visible instead of revealing every collected item; no unverified success is
 persisted. Full-screen and auto-hidden menu bars and the notch are handled. Screen changes cancel the
 operation. Stable identities restore across launches; ambiguous ones do not.
 
-Opening a collected item's menu temporarily borrows a visible slot right under
-the shelf panel for that one item only, opens its menu, waits for the menu to
-close (plus a grace period), and moves it back. A pending-restore record is
-written before the borrow, so a crash mid-way is repaired on the next launch;
-the cursor is restored after each synthetic drag. Without room (e.g. beside the
-notch) it explains instead of expanding. Newly discovered movable items are automatically
-adopted into the collected set; an item already off-row remains in place without
-an expand/collapse cycle. The More menu can always show all top icons.
+Opening a collected item's menu temporarily reveals that item. When the menu
+closes, macOS 27 applies the saved hidden applications through MenuBarAgent.
+Older systems return the item to its previous position using the nearby icons
+as anchors. A pending-restore record allows recovery on the next launch.
+The cursor is restored after each synthetic drag. Without room (e.g. beside the
+notch) it explains instead of expanding. Newly discovered items stay in the menu
+bar. Clicking the handle opens the shelf for viewing and dragging. Show All
+keeps saved items visible through panel and display changes and app restart,
+until the user explicitly restores the saved layout. A manual drag changes
+only the selected item's collection in this mode.
 
 ## Acceptance checks
 
@@ -91,8 +95,10 @@ an expand/collapse cycle. The More menu can always show all top icons.
 - [x] Automated: a destination intersecting the camera housing is rejected before input is posted.
 - [x] Runtime: ShelterBar publishes one visible status item that serves as both handle and boundary.
 - [x] Automated: a saved collected item still visible on top is not duplicated.
-- [x] Automated: newly discovered visible and already-hidden items are collected
-  without enumerating app or icon identities.
+- [x] Automated: the first shelf open keeps existing icons visible after an empty
+  or partial initial scan. Discoveries stay visible until explicitly collected.
+- [x] Automated: returning a MenuBarAgent item leaves the other items hidden
+  when their Accessibility positions change or disappear.
 - [x] Automated: Screen Recording is requested exactly once after Accessibility
   changes from denied to granted, even while Input Monitoring is still pending.
 - [x] Automated: borrowed-slot planning avoids the notch and screen edges; pending

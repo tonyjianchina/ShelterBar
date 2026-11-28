@@ -5,6 +5,8 @@ import ShelterBarCore
 @MainActor
 protocol MenuBarLayoutDriving: AnyObject {
     var isCollapsed: Bool { get }
+    /// The host hides applications by bundle, without moving their status items.
+    var usesBundleVisibility: Bool { get }
     var transitionRegion: CGRect? { get }
     var movementFailureMessage: String? { get }
     func observedPlacement(of item: ShelfItem) -> MenuBarPlacement?
@@ -12,8 +14,8 @@ protocol MenuBarLayoutDriving: AnyObject {
     /// a collected item that no longer appears in the live AX inventory.
     func confirmsMissingCollectedItem(_ item: ShelfItem) -> Bool
     func revealHiddenSection() async
-    /// Reveals every item after a failed transaction and restores the host's
-    /// intended hidden set to the collection already persisted by the model.
+    /// Reveals every item and resets the host's intended hidden set to the
+    /// supplied collection.
     func recoverVisibleLayout(collectedItems: [ShelfItem]) async
     func collapseHiddenSection() async
     func revealImmediately()
@@ -44,6 +46,7 @@ protocol MenuBarLayoutDriving: AnyObject {
 }
 
 extension MenuBarLayoutDriving {
+    var usesBundleVisibility: Bool { false }
     var lastMoveFailure: String? { nil }
     var isMenuBarAutoHidden: Bool { false }
     func confirmsMissingCollectedItem(_ item: ShelfItem) -> Bool { false }
@@ -103,10 +106,6 @@ final class MenuBarCollectionEngine {
     private let press: @MainActor (ShelfItem) async -> Bool
     private let awaitMenuClosed: @MainActor (ShelfItem) async -> Void
     private let transitionShield: MenuBarTransitionShield?
-    private var knownItemIDs = Set<String>()
-    private var didSeedInventory = false
-    private var suspendAutomaticReconciliation = false
-
     init(
         model: ShelfViewModel,
         driver: any MenuBarLayoutDriving,
@@ -150,11 +149,11 @@ final class MenuBarCollectionEngine {
         case .refreshPresentation:
             return await refreshPresentation()
         case .revealAll:
+            model.isLayoutRestorePaused = true
             driver.revealImmediately()
-            suspendAutomaticReconciliation = true
             model.refresh()
             return MenuBarCollectionOutcome(
-                message: "已临时展开全部图标。点击刷新可恢复收纳。",
+                message: "已显示全部图标。点击「刷新并恢复收纳」可恢复布局。",
                 didChangeLayout: true
             )
         }
@@ -167,19 +166,19 @@ final class MenuBarCollectionEngine {
     }
 
     private func reconcile(reason: MenuBarReconcileReason) async -> MenuBarCollectionOutcome {
-        if suspendAutomaticReconciliation {
-            guard reason == .userRefresh || reason == .shelfOpened || reason == .screenChanged else {
-                return .ignored
-            }
-            suspendAutomaticReconciliation = false
+        if reason == .shelfOpened || (model.isLayoutRestorePaused && reason != .userRefresh) {
+            // Refresh the positions used by dragging without applying a layout.
+            phase = .observing
+            updatePermissions(checkScreenCapture: reason != .poll)
+            await model.reload()
+            phase = .idle
+            return .ignored
         }
 
         phase = .observing
         updatePermissions(checkScreenCapture: reason != .poll)
         guard model.hasAccessibilityPermission else {
             driver.revealImmediately()
-            knownItemIDs.removeAll()
-            didSeedInventory = false
             model.refresh()
             phase = .idle
             return MenuBarCollectionOutcome(message: "请允许辅助功能权限以管理菜单栏图标。")
@@ -215,17 +214,14 @@ final class MenuBarCollectionEngine {
                 isMovable: $0.isMovable
             )
         }
-        let availableIDs = Set(observed.filter { $0.placement != nil }.map(\.id))
-        if !didSeedInventory {
-            knownItemIDs = availableIDs
-            didSeedInventory = true
-        }
         let previouslyCollectedIDs = model.collectedIDs
         let plan = MenuBarReconciliation.plan(MenuBarReconciliationRequest(
             items: observed,
-            knownItemIDs: knownItemIDs,
+            knownItemIDs: [],
             desiredCollectedIDs: previouslyCollectedIDs,
-            newItemPolicy: .collect
+            // The initial scan can be empty or partial. Only an explicit
+            // placement change adds to the saved selection.
+            newItemPolicy: .keepVisible
         ))
 
         do {
@@ -233,7 +229,7 @@ final class MenuBarCollectionEngine {
                 || !plan.unresolvedItemIDs.isEmpty
                 || (!plan.desiredCollectedIDs.isEmpty && !driver.isCollapsed)
                 || (plan.desiredCollectedIDs.isEmpty && driver.isCollapsed)
-            let userInitiated = reason == .userRefresh || reason == .shelfOpened
+            let userInitiated = reason == .userRefresh
             // "刷新并恢复收纳" briefly reveals stowed items to capture glyphs that
             // are neither live nor persisted yet.
             let missingIcons = reason == .userRefresh && model.hasScreenCapturePermission
@@ -257,15 +253,14 @@ final class MenuBarCollectionEngine {
             for id in previouslyCollectedIDs.subtracting(plan.desiredCollectedIDs) {
                 model.setCollected(false, id: id)
             }
-            for id in plan.adoptedCollectedIDs { model.setCollected(true, id: id) }
-            knownItemIDs.formUnion(availableIDs)
+            if reason == .userRefresh, model.isLayoutRestorePaused {
+                model.isLayoutRestorePaused = false
+            }
             model.refresh()
             phase = .idle
 
-            let adoptedCount = plan.adoptedCollectedIDs.count
             return MenuBarCollectionOutcome(
-                message: adoptedCount == 0 ? nil : "已自动收纳 \(adoptedCount) 个新增图标。",
-                didChangeLayout: needsPhysicalChange || missingIcons || adoptedCount > 0
+                didChangeLayout: needsPhysicalChange || missingIcons
             )
         } catch {
             return await degrade(error)
@@ -286,28 +281,39 @@ final class MenuBarCollectionEngine {
         guard model.item(withID: id) != nil || model.scan().contains(where: { $0.id == id }) else {
             return await degrade(CollectionEngineError.message("这个图标已退出或暂时不可用，已展开菜单栏。"))
         }
-        var desired = model.collectedIDs
+        var desired = currentlyCollectedIDs
         if placement == .collected { desired.insert(id) } else { desired.remove(id) }
         driver.mayRevealAutoHiddenMenuBar = true
         defer { driver.mayRevealAutoHiddenMenuBar = false }
         do {
             try await applyLayout(collected: desired, preferredMove: (id, placement, dropPoint))
             model.setCollected(placement == .collected, id: id)
-            knownItemIDs.insert(id)
-            model.refresh()
+            // Moving one item can shift the rest. Finish the live scan before
+            // the controller re-enables drag hit testing on the open shelf.
+            await model.reload()
             phase = .idle
             return MenuBarCollectionOutcome(didChangeLayout: true)
         } catch CollectionEngineError.preferredMoveRejected(let message) {
             // The rest of the layout was restored and verified; only this one
             // item keeps its previous side, so nothing else is unstowed.
-            knownItemIDs.insert(id)
             model.message = message
-            model.refresh()
+            await model.reload()
             phase = .idle
             return MenuBarCollectionOutcome(message: message, didChangeLayout: true)
         } catch {
             return await degrade(error)
         }
+    }
+
+    /// During show-all mode, explicit moves operate on the current layout
+    /// without applying saved preferences for the other items.
+    private var currentlyCollectedIDs: Set<String> {
+        let saved = model.collectedIDs
+        guard model.isLayoutRestorePaused else { return saved }
+        guard driver.isCollapsed else { return [] }
+        return Set(model.scan().compactMap { item in
+            saved.contains(item.id) && driver.observedPlacement(of: item) == .collected ? item.id : nil
+        })
     }
 
     private func activate(id: String) async -> MenuBarCollectionOutcome {
@@ -323,19 +329,23 @@ final class MenuBarCollectionEngine {
         if driver.isClickable(item) {
             return await press(item) ? MenuBarCollectionOutcome(shouldDismissShelf: true) : notResponding
         }
+        let collected = currentlyCollectedIDs
         phase = .applying
         driver.mayRevealAutoHiddenMenuBar = true
         defer { driver.mayRevealAutoHiddenMenuBar = false }
         func fresh() -> ShelfItem { model.scan().first(where: { $0.id == id }) ?? item }
         // Preferred path: move only the clicked item into view, so the other
         // stowed icons never appear in the menu bar.
-        let order = driver.collectedOrder(model.scan())
-        if driver.isCollapsed, item.isMovable, let index = order.firstIndex(of: id),
+        let usesBundleVisibility = driver.usesBundleVisibility
+        let order = usesBundleVisibility ? [] : driver.collectedOrder(model.scan())
+        let index = order.firstIndex(of: id)
+        let isCollected = usesBundleVisibility ? driver.observedPlacement(of: item) == .collected : index != nil
+        if driver.isCollapsed, item.isMovable, isCollected,
            await driver.showMenuBarIfAutoHidden() {
-            let neighborID = order.dropFirst(index + 1).first
+            let neighborID = index.flatMap { order.dropFirst($0 + 1).first }
             // Persist before moving: a quit mid-reveal is repaired at launch.
             model.pendingRestore = MenuBarPendingRestore(
-                id: id, leftNeighbor: index > 0 ? order[index - 1] : nil, rightNeighbor: neighborID
+                id: id, leftNeighbor: index.flatMap { $0 > 0 ? order[$0 - 1] : nil }, rightNeighbor: neighborID
             )
             defer { model.pendingRestore = nil }
             await driver.waitUntilUserIdle(maximum: .milliseconds(1500))
@@ -343,7 +353,7 @@ final class MenuBarCollectionEngine {
             if case let .noRoom(reason) = borrowed {
                 menuBarMoveLog.notice("no room to reveal \(id, privacy: .public) alone: \(reason, privacy: .public)")
                 if driver.observedPlacement(of: fresh()) != .collected {
-                    do { try await applyLayout(collected: model.collectedIDs) } catch { return await degrade(error) }
+                    do { try await applyLayout(collected: collected) } catch { return await degrade(error) }
                 }
                 phase = .idle
                 model.refresh()
@@ -353,17 +363,22 @@ final class MenuBarCollectionEngine {
                 let target = fresh()
                 let opened = await press(target)
                 if opened { await awaitMenuClosed(target) }
-                _ = await driver.showMenuBarIfAutoHidden()
+                if !usesBundleVisibility { _ = await driver.showMenuBarIfAutoHidden() }
                 // The item is visible right now: refresh its persisted glyph.
                 await recaptureVisible([fresh()])
-                await driver.waitUntilUserIdle(maximum: .seconds(5))
-                _ = await driver.showMenuBarIfAutoHidden()
+                if !usesBundleVisibility {
+                    await driver.waitUntilUserIdle(maximum: .seconds(5))
+                    _ = await driver.showMenuBarIfAutoHidden()
+                }
                 let neighbor = neighborID.flatMap { nid in model.scan().first(where: { $0.id == nid }) }
                 let returned = await driver.returnFromVisibleSlot(fresh(), before: neighbor)
-                if !(returned && driver.isCollapsed && driver.collectedOrder(model.scan()) == order) {
+                // Bundle visibility confirms the hidden set. AX positions of
+                // hidden items can move or disappear without any layout error.
+                if !(returned && driver.isCollapsed &&
+                     (usesBundleVisibility || driver.collectedOrder(model.scan()) == order)) {
                     menuBarMoveLog.error("single-item restore of \(id, privacy: .public) incomplete; repairing layout")
                     do {
-                        try await applyLayout(collected: model.collectedIDs)
+                        try await applyLayout(collected: collected)
                     } catch {
                         return await degrade(error)
                     }
@@ -376,7 +391,7 @@ final class MenuBarCollectionEngine {
                 // The borrow moved it but it is not usable (e.g. under the
                 // notch): put the layout back before the fallback below.
                 do {
-                    try await applyLayout(collected: model.collectedIDs)
+                    try await applyLayout(collected: collected)
                 } catch {
                     return await degrade(error)
                 }
@@ -393,7 +408,7 @@ final class MenuBarCollectionEngine {
         // revealed until the menu closes, then stow everything again.
         phase = .applying
         let wasCollapsed = driver.isCollapsed
-        let collected = model.collectedIDs
+        let collected = currentlyCollectedIDs
         await driver.revealHiddenSection()
         func fresh() -> ShelfItem { model.scan().first(where: { $0.id == id }) ?? item }
         var target = fresh()
@@ -474,18 +489,21 @@ final class MenuBarCollectionEngine {
         let item = preferredMove.flatMap { move in
             model.item(withID: move.id) ?? model.scan().first(where: { $0.id == move.id })
         }
+        let previousCollection = currentlyCollectedIDs
         let region = transitionRegion(for: item, dropPoint: preferredMove?.dropPoint)
         try await withTransition(over: region) {
             try await self.applyLayoutUnshielded(
                 collected: desiredCollectedIDs,
-                preferredMove: preferredMove
+                preferredMove: preferredMove,
+                previousCollection: previousCollection
             )
         }
     }
 
     private func applyLayoutUnshielded(
         collected requestedCollectedIDs: Set<String>,
-        preferredMove: (id: String, placement: MenuBarPlacement, dropPoint: CGPoint?)?
+        preferredMove: (id: String, placement: MenuBarPlacement, dropPoint: CGPoint?)?,
+        previousCollection: Set<String>
     ) async throws {
         var desiredCollectedIDs = requestedCollectedIDs
         phase = .applying
@@ -495,7 +513,16 @@ final class MenuBarCollectionEngine {
             item.isMovable && driver.observedPlacement(of: item)
                 != (desiredCollectedIDs.contains(item.id) ? .collected : .resident)
         }
-        if driver.isCollapsed || needsMoves { await driver.revealHiddenSection() }
+        if driver.isCollapsed || needsMoves {
+            if model.isLayoutRestorePaused && driver.usesBundleVisibility {
+                // Showing all keeps the saved bundle intent. Use the actual
+                // collection as the starting point for this transaction.
+                let previouslyHidden = model.scan().filter { previousCollection.contains($0.id) }
+                await driver.recoverVisibleLayout(collectedItems: previouslyHidden)
+            } else {
+                await driver.revealHiddenSection()
+            }
+        }
         try Task.checkCancellation()
 
         // MenuBarAgent removes an item's pixels during move(.collected),
@@ -528,7 +555,7 @@ final class MenuBarCollectionEngine {
                 try Task.checkCancellation()
                 // Nothing else has changed yet: put the previous layout back
                 // instead of expanding every collected icon.
-                try await restoreLayout(collected: model.collectedIDs)
+                try await restoreLayout(collected: previousCollection)
                 let name = item?.title ?? model.item(withID: preferredMove.id)?.title ?? "这个图标"
                 let side = preferredMove.placement == .collected ? "收纳" : "放回菜单栏"
                 let hint = driver.lastMoveFailure.map { reason in
