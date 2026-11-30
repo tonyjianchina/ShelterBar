@@ -21,3 +21,8 @@ The official site at `shelterbar.zhengjian.me` serves its static files from
 `/opt/shelterbar/current`. Apply changes to the relevant files so the existing
 `/privacy/` page remains available. The site uses no external web fonts,
 analytics, third-party scripts, or account sign-in.
+
+`dist/privacy/index.html` is the Chinese and English privacy policy. The live
+sites still serve the marketing homepage for `/privacy` until this file is
+deployed and the host serves it instead of falling back to `index.html`. Do not
+deploy from this repository snapshot; the maintainer publishes the site.
