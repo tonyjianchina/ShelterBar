@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN" data-composition-variables='[
+ {"id":"brand","type":"string","default":"ShelterBar"},
+ {"id":"openTitle","type":"string","default":"直接打开。"},
+ {"id":"version","type":"string","default":"v0.5.19"},
+ {"id":"paper","type":"color","default":"#f5f6f4"}
+]'>
+<head>
+<meta charset="utf-8">
+<title>ShelterBar · Mac 菜单栏图标收纳</title>
+<script src="vendor/gsap.min.js"></script>
+<script src="vendor/om.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;color:#182021;background:#f5f6f4}
+#film{width:1080px;height:1920px;position:relative;overflow:hidden;background:var(--paper,#f5f6f4)}
+.backdrop{position:absolute;inset:0;background:radial-gradient(ellipse at 98% 8%,#b7eaeb 0%,transparent 55%),radial-gradient(ellipse at 0% 97%,#e6efb4 0%,transparent 48%);pointer-events:none}
+.brand{position:absolute;z-index:3;left:74px;top:146px;height:66px;display:flex;align-items:center;gap:17px;font-size:40px;font-weight:750;letter-spacing:-1.1px}
+.brand img{width:64px;height:64px}
+.version{position:absolute;z-index:3;right:79px;top:162px;color:#465756;font-size:34px;font-weight:540}
+.frame-track{position:absolute;z-index:3;left:77px;top:1745px;width:920px;height:5px;border-radius:4px;background:#374e471d}
+.frame-track>i{display:block;width:100%;height:100%;border-radius:4px;background:#516d61;transform:scaleX(0);transform-origin:left}
+.scene{position:absolute;inset:0}
+.initially-hidden,.later{visibility:hidden;opacity:0}
+.kicker{position:absolute;left:76px;top:347px;font-size:38px;font-weight:700;color:#435d52;letter-spacing:.01em}
+.title{position:absolute;left:72px;right:73px;top:430px;margin:0;font-size:112px;font-weight:850;line-height:1.13;letter-spacing:-4px}
+.title .line{display:block;white-space:nowrap}
+.marker{background:linear-gradient(transparent 73%, #f6d34a 0 92%, transparent 0);padding-right:10px}
+.summary{position:absolute;left:77px;right:75px;top:731px;font-size:41px;font-weight:540;line-height:1.45;color:#455553}
+.panel{position:absolute;left:76px;right:76px;border:1px solid #ffffff;box-shadow:0 27px 78px #293e3625;background:#ffffffd7;border-radius:56px}
+.hero-proof{top:881px;height:420px}
+.hero-logo{position:absolute;left:65px;top:83px;width:236px;height:236px}
+.separator{position:absolute;left:354px;top:68px;bottom:66px;width:2px;background:#d5dfd7}
+.proof-copy{position:absolute;left:417px;top:108px}
+.check{display:inline-grid;place-items:center;width:68px;height:68px;border-radius:50%;background:#dcebe1;color:#315c45;font-size:45px;font-weight:780}
+.proof-copy strong{display:block;margin-top:23px;font-size:54px;font-weight:790}
+.proof-copy em{display:block;margin-top:17px;color:#51625d;font-size:33px;font-style:normal}
+.after-note{position:absolute;left:78px;top:1385px;font-size:40px;color:#364d43;font-weight:620}
+.old-flow{position:absolute;z-index:2;inset:0;background:#1e2727;color:#f5f7f4}
+.old-flow .zoom{position:absolute;left:76px;right:76px;top:495px;font-size:100px;font-weight:820;line-height:1.17;letter-spacing:-3px}
+.old-flow small{display:block;margin-bottom:27px;color:#bad1c9;font-size:40px;font-weight:630;letter-spacing:0}
+.old-flow .old-action{display:inline-block;position:relative;margin-top:47px;padding:20px 33px;border-radius:36px;color:#1a2421;background:#e8eecb;font-size:75px}
+.old-flow .old-action i{position:absolute;left:23px;right:23px;top:54%;height:10px;border-radius:5px;background:#7a8c5e;transform-origin:left}
+.old-flow{z-index:4}
+.install-window{top:806px;height:478px}
+.install-topbar{height:73px;border-radius:55px 55px 0 0;background:#edf0ed;display:flex;align-items:center;padding:0 45px;color:#5d6b66;font-size:28px;font-weight:680}
+.install-topbar .dots{display:flex;gap:9px;margin-right:30px}
+.install-topbar .dots i{width:13px;height:13px;border-radius:50%;background:#a5b3ad}
+.install-app,.folder{position:absolute;top:128px;width:157px;height:157px}
+.install-app{left:149px}
+.folder{left:627px}
+.install-app-label,.folder-label{position:absolute;top:315px;font-weight:680;font-size:37px}
+.install-app-label{left:131px}
+.folder-label{left:629px}
+.install-arrow{position:absolute;left:380px;top:175px;color:#69847c;font-size:69px;font-weight:500}
+.install-ghost{position:absolute;left:0;top:0;width:154px;height:154px;filter:drop-shadow(0 14px 24px #27382b30);z-index:2}
+.install-drag{z-index:3}
+.permission-strip{position:absolute;left:78px;right:80px;top:1360px;color:#456052;font-size:34px;font-weight:650}
+.permission-strip b{display:block;margin-top:13px;font-size:44px;color:#1e2e29;letter-spacing:-.5px}
+.cursor{width:59px;height:68px;position:absolute;left:0;top:0;z-index:5;filter:drop-shadow(0 4px 4px #1d282838)}
+.cursor::before,.cursor::after{content:"";position:absolute;inset:0;clip-path:polygon(4% 0%,4% 81%,26% 62%,45% 96%,61% 88%,43% 55%,87% 54%);background:#fff}
+.cursor::after{inset:5px;background:#1c2426}
+#demo h1{top:355px;font-size:104px}
+#demo .summary{top:617px}
+#demo .kicker{top:285px}
+.demo-area{position:absolute;left:75px;top:760px;width:930px;height:748px;background:#ffffff92;border:1px solid #fff;border-radius:52px;box-shadow:0 25px 65px #283b2d20}
+.menu-bar{position:absolute;left:31px;right:31px;top:60px;height:95px;border-radius:24px;background:#2c3636;display:flex;align-items:center;color:#fff;padding:0 35px;font-size:28px;font-weight:610}
+.menu-bar>.handle{position:absolute;right:37px;top:22px;width:47px;height:47px;border-radius:12px;background:#463f2f}
+.menu-bar>.handle img{width:100%;height:100%}
+.bar-glyph,.drag-glyph{position:absolute;left:0;top:0;width:52px;height:52px;border-radius:13px;z-index:4}
+.shelf-instance{position:absolute;left:33px;right:33px;top:303px;height:145px;border-radius:32px;background:#edf0f0;box-shadow:0 10px 25px #2131251f;display:flex;align-items:center;gap:16px;padding:0 30px;font-size:31px;font-weight:700;color:#434c4c}
+.shelf-instance > img{width:41px;height:41px;border-radius:9px}
+.shelf-instance .divider{width:2px;height:65px;background:#57625c22;margin-left:6px}
+.shelf-instance .shelf-buttons{margin-left:auto;font-weight:600;color:#687571}
+.target-ring{position:absolute;left:340px;top:321px;width:163px;height:110px;border:4px solid #8cbba4;border-radius:25px}
+.demo-status{position:absolute;top:550px;left:52px;color:#405444;font-size:42px;font-weight:720}
+.demo-step{position:absolute;top:640px;left:53px;color:#687e72;font-size:27px;font-weight:600}
+.actual-panel{position:absolute;left:32px;right:32px;top:250px;height:324px;border-radius:34px;background:#fff;box-shadow:0 17px 48px #34493927;display:flex;flex-direction:column;justify-content:center;gap:28px;padding:32px}
+.actual-panel small{font-size:30px;color:#587066;font-weight:680}
+.actual-panel img{width:100%;display:block}
+.actual-panel strong{font-size:39px;font-weight:740;color:#273c33}
+#end .end-icon{position:absolute;left:380px;top:361px;width:320px;height:320px;filter:drop-shadow(0 24px 32px #263a2925)}
+#end h2{position:absolute;left:64px;right:64px;top:730px;margin:0;text-align:center;font-size:115px;font-weight:850;letter-spacing:-5px}
+#end .end-line{position:absolute;left:70px;right:70px;top:905px;text-align:center;font-size:62px;font-weight:680;letter-spacing:-1.5px}
+#end .end-shelf{position:absolute;left:82px;top:1107px;width:916px;filter:drop-shadow(0 14px 19px #28362824)}
+#end .compat{position:absolute;left:50px;right:50px;top:1341px;text-align:center;font-size:33px;color:#4f6559;font-weight:560}
+#end .retained{position:absolute;left:50px;right:50px;top:1473px;text-align:center;font-size:36px;color:#344e3d;font-weight:690}
+</style>
+</head>
+<body>
+<div id="film" data-composition-id="film" data-width="1080" data-height="1920" data-fps="30">
+  <audio id="om-sound" src="assets/sound.wav" data-start="0" data-duration="22" data-track-index="8" data-volume="1"></audio>
+ <div class="backdrop"></div>
+ <header class="brand" data-om-id="brand"><img src="materials/app.png" alt=""><span data-var-text="brand">ShelterBar</span></header>
+ <div class="version" data-var-text="version" data-om-id="version">v0.5.19</div>
+ <div class="frame-track"><i></i></div>
+ <section id="hook" class="scene initially-hidden" data-om-id="hook">
+  <div class="kicker" data-om-id="hook-kicker">Mac 菜单栏收纳工具</div>
+  <h2 class="title" data-om-id="hook-title"><span class="line">安装后，</span><span class="line"><span class="marker" data-var-text="openTitle">直接打开。</span></span></h2>
+  <div class="summary" data-om-id="hook-summary">ShelterBar 已通过 Apple 公证。</div>
+  <div class="panel hero-proof" data-om-id="app-proof" data-layout-allow-overlap>
+   <img class="hero-logo" src="materials/app.png" alt="">
+   <div class="separator"></div>
+   <div class="proof-copy"><span class="check">✓</span><strong>通过 Apple 公证</strong><em>Developer ID 签名</em></div>
+  </div>
+  <div class="after-note later" data-om-id="old-step">省掉「仍要打开」那一步。</div>
+ </section>
+ <section class="old-flow later" data-om-id="old-first-launch" data-layout-allow-overlap>
+  <div class="zoom"><small>旧版第一次打开</small>隐私与安全性<br><span class="old-action">仍要打开<i></i></span></div>
+ </section>
+ <section id="install" class="scene initially-hidden" data-om-id="install">
+  <div class="kicker">第一次安装</div>
+  <h2 class="title" data-om-id="install-title"><span class="line">拖进应用程序，</span><span class="line"><span class="marker">双击就打开。</span></span></h2>
+  <div class="summary">打开 DMG，把 ShelterBar 拖进去。</div>
+  <div class="panel install-window" data-om-id="finder-install" data-layout-allow-overlap>
+   <div class="install-topbar"><span class="dots"><i></i><i></i><i></i></span>DMG 安装示意</div>
+   <img class="install-app" src="materials/app.png" alt="">
+   <div class="install-arrow">⟶</div>
+   <img class="folder" src="materials/applications.png" alt="">
+   <div class="install-app-label">ShelterBar</div><div class="folder-label">应用程序</div>
+  </div>
+  <img class="install-ghost later" src="materials/app.png" alt="" data-layout-allow-overlap>
+  <div class="cursor install-drag later" data-layout-allow-overlap></div>
+  <div class="permission-strip later" data-om-id="permissions">首次使用，按提示开启<b>辅助功能和输入监控</b></div>
+ </section>
+ <section id="demo" class="scene" data-om-id="demo">
+  <div class="kicker">Mac 菜单栏图标收纳</div>
+  <h1 class="title" data-om-id="demo-title"><span class="line">菜单栏太挤？</span><span class="line"><span class="marker">拖进来，就收好。</span></span></h1>
+  <div class="summary">常用的留在上面，其他图标拖进收纳栏。</div>
+  <div class="demo-area" data-om-id="live-shelf" data-layout-allow-overlap>
+   <div class="menu-bar">菜单栏<span class="handle"><img src="materials/app.png" alt=""></span></div>
+   <div class="shelf-instance">
+    <img src="materials/app.png" alt=""><span>收纳栏</span><span class="divider"></span>
+    <span class="shelf-buttons">固定　···</span>
+   </div>
+   <div class="target-ring later" data-layout-allow-overlap></div>
+   <img class="bar-glyph" id="wechat" src="materials/wechat.png" alt="" data-layout-allow-overlap>
+   <img class="bar-glyph" id="muse" src="materials/muse.png" alt="" data-layout-allow-overlap>
+   <div class="cursor" id="demo-cursor" data-layout-allow-overlap></div>
+   <div class="demo-status later" id="demo-first">微信已收进来</div>
+   <div class="demo-status later" id="demo-second">开栏一次，两个都收好</div>
+   <div class="demo-step">操作演示</div>
+   <div class="actual-panel later" data-om-id="real-capture" data-layout-allow-overlap>
+    <small>扩展屏实拍</small>
+    <img src="materials/shelf-real.png" alt="">
+    <strong>微信和 Muse 连续收入同一栏。</strong>
+   </div>
+  </div>
+ </section>
+ <section id="end" class="scene initially-hidden" data-om-id="end">
+  <img class="end-icon" src="materials/app.png" alt="">
+  <h2 data-var-text="brand" data-om-id="end-brand">ShelterBar</h2>
+  <div class="end-line" data-om-id="end-line">给菜单栏，留一点空白。</div>
+  <img class="end-shelf" src="materials/shelf-real.png" alt="" data-layout-allow-overlap>
+  <div class="compat">Apple 芯片 · macOS 14 及以上</div>
+  <div class="retained later">重启后也保留收好的图标。</div>
+ </section>
+</div>
+<script type="text/vnd.abc" id="om-score">
+X:1
+T:Quiet Room
+M:4/4
+L:1/8
+Q:1/4=120
+K:D
+V:PLK inst=synpluck role=melody gain=0.48
+!mark:demo! !f! F A d A F A d A | G B e B G B e B | A c e c A c e c | B2 d2 A2 z2 |
+!mark:hook! !mf! F2 A d z2 A2 | G2 B e z2 B2 |
+!mark:install! !p! A2 z2 F2 A2 | G2 e2 B2 z2 |
+!mark:result! !p! F2 A2 d2 A2 | G2 B2 A2 z2 | [DFA]6 z2 |
+V:PAD inst=warmpad gain=0.32
+[DFA]8 | [GBd]8 | [Ace]8 | [Bdf]8 | [DFA]8 | [GBd]8 | [DFA]8 | [GBd]8 | [DFA]8 | [GBd]8 | [DFA]6 z2 |
+V:DR inst=drums kit=pop gain=0.43
+C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,,2 ^F,,2 D,,2 z2 |
+C,,2 ^F,,2 D,,2 ^F,,2 | C,,2 ^F,,2 D,,2 ^F,,2 | C,,2 z4 ^F,,2 | C,,2 z6 | C,,2 z2 D,,2 z2 | C,,2 z2 ^F,,2 z2 | C,,2 z6 |
+</script>
+<script>
+const tl = gsap.timeline({paused:true, defaults:{ease:"power3.out"}});
+const certificate = 8;
+const installation = 12;
+const ending = 16;
+for (const [label, at] of [["demo",0],["hook",certificate],["install",installation],["result",ending]]) {
+ tl.addLabel("scene:"+label,at);
+}
+tl.to(".frame-track i", {duration:22, scaleX:1, ease:"none"}, 0);
+const put = (selector, at, duration=.27, y=25) => tl.fromTo(selector,{autoAlpha:0,y},{autoAlpha:1,y:0,duration},at);
+const cut = (oldScene,newScene,at) => {
+ tl.to(oldScene,{autoAlpha:0,y:-37,duration:.28,ease:"power2.in"},at-.16);
+ tl.fromTo(newScene,{autoAlpha:0,y:63},{autoAlpha:1,y:0,duration:.39},at-.01);
+};
+
+gsap.set("#wechat",{x:309,y:81});
+gsap.set("#muse",{x:477,y:81});
+gsap.set("#demo-cursor",{x:335,y:101});
+gsap.set(".demo-area",{scale:.98,y:18});
+function drag(item, at, startX, endX) {
+ tl.to("#demo-cursor",{x:startX+18,y:110,duration:.24},at);
+ tl.to(item,{scale:1.15,duration:.14},at+.18);
+ tl.to(".target-ring",{autoAlpha:1,duration:.2},at+.33);
+ tl.to(item,{x:endX,y:350,scale:1,duration:.74,ease:"power2.inOut"},at+.26);
+ tl.to("#demo-cursor",{x:endX+20,y:379,duration:.74,ease:"power2.inOut"},at+.26);
+ tl.to(".target-ring",{autoAlpha:0,duration:.2},at+1);
+}
+
+drag("#wechat",.05,309,371);
+tl.to(".demo-area",{scale:1.105,y:41,duration:.65,ease:"power2.inOut"},.12);
+tl.set(".demo-area",{backgroundColor:"#2b3b3a"},.42);
+tl.set([".demo-status",".demo-step"],{color:"#edf6ee"},.42);
+tl.to("#muse",{x:555,duration:.32,ease:"power2.out"},1.09);
+put("#demo-first",1.07,.30,16);
+drag("#muse",2.03,555,461);
+tl.to(".demo-area",{scale:1.02,x:7,y:15,duration:.66,ease:"power2.out"},2.27);
+tl.to("#demo-first",{autoAlpha:0,y:-12,duration:.28},2.94);
+put("#demo-second",3.05,.33,16);
+tl.to("#demo-cursor",{autoAlpha:0,duration:.24},3.31);
+tl.to([".shelf-instance","#wechat","#muse","#demo-second",".demo-step"],{autoAlpha:0,duration:.24},4.30);
+tl.set(".demo-area",{backgroundColor:"#ffffff92"},4.44);
+put(".actual-panel",4.43,.46,22);
+tl.fromTo(".actual-panel",{scale:.88},{scale:1.043,duration:1.15,ease:"power2.out"},4.45);
+tl.to(".actual-panel",{scale:1.01,duration:1.10,ease:"sine.inOut"},6.15);
+
+cut("#demo","#hook",certificate);
+tl.fromTo(".hero-proof",{scale:.94,y:36},{scale:1,y:0,duration:.47,ease:"back.out(1.32)"},certificate);
+tl.fromTo(".proof-copy .check",{scale:.74},{scale:1,duration:.43,ease:"back.out(2.4)"},certificate+.20);
+tl.set(".old-flow",{autoAlpha:1},certificate+.87);
+tl.set("#hook",{autoAlpha:0},certificate+.87);
+tl.fromTo(".old-flow .zoom",{scale:.82,y:27},{scale:1,y:0,duration:.33},certificate+.87);
+tl.fromTo(".old-flow .old-action i",{scaleX:0},{scaleX:1,duration:.27},certificate+1.43);
+tl.set(".old-flow",{autoAlpha:0},certificate+2.10);
+tl.set("#hook",{autoAlpha:1},certificate+2.10);
+tl.fromTo(".hero-proof",{scale:1.09,y:12},{scale:1,y:0,duration:.45},certificate+2.11);
+put(".after-note",certificate+2.77,.36,24);
+
+cut("#hook","#install",installation);
+tl.set(".install-ghost",{x:230,y:933},installation+.55);
+tl.set(".install-drag",{x:312,y:1011},installation+.55);
+tl.to([".install-ghost",".install-drag"],{autoAlpha:1,duration:.17},installation+.55);
+tl.to(".install-app",{opacity:.2,duration:.22},installation+.75);
+tl.to(".install-ghost",{x:703,y:926,scale:.82,duration:.72,ease:"power2.inOut"},installation+.9);
+tl.to(".install-drag",{x:776,y:998,duration:.72,ease:"power2.inOut"},installation+.9);
+tl.to(".folder",{scale:1.14,duration:.17,yoyo:true,repeat:1,ease:"power2.inOut"},installation+1.61);
+tl.to([".install-ghost",".install-drag"],{autoAlpha:0,duration:.26},installation+1.7);
+tl.to(".install-app",{opacity:1,duration:.25},installation+1.84);
+put(".permission-strip",installation+2.05,.42,27);
+
+cut("#install","#end",ending);
+tl.fromTo(".end-icon",{scale:.82,y:28},{scale:1,y:0,duration:.68,ease:"back.out(1.5)"},ending);
+tl.fromTo(".end-shelf",{opacity:0,y:24},{opacity:1,y:0,duration:.56},ending+.55);
+tl.fromTo(".compat",{opacity:0,y:15},{opacity:1,y:0,duration:.45},ending+1.1);
+tl.to(".end-icon",{y:-9,duration:2.35,ease:"sine.inOut",yoyo:true,repeat:1},ending+1.2);
+put(".retained",ending+3.44,.45,26);
+
+OM.sfx("hit",.05,{gain:.30});
+OM.sfx("click",.25,{gain:.33});
+OM.sfx("pop",1.05,{gain:.50,note:3,pan:-.2});
+OM.sfx("click",2.25,{gain:.29});
+OM.sfx("pop",3.03,{gain:.52,note:5,pan:.23});
+OM.sfx("paper",4.48,{gain:.31});
+OM.sfx("whoosh",7.94,{gain:.29});
+OM.sfx("click",8.87,{gain:.28});
+OM.sfx("tick",9.47,{gain:.25});
+OM.sfx("ding",10.11,{gain:.38,note:3});
+OM.sfx("click",12.9,{gain:.29});
+OM.sfx("pop",13.62,{gain:.47,note:3,pan:.28});
+OM.sfx("tick",14.12,{gain:.26});
+OM.sfx("chime",16.38,{gain:.46,note:5});
+window.__timelines={film:tl};
+</script>
+</body>
+</html>

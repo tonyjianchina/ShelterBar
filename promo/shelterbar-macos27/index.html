@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="zh-CN" data-composition-variables='[
+  {"id":"heroEyebrow","type":"string","label":"首屏标签","default":"重点适配"},
+  {"id":"heroTitle","type":"string","label":"首屏标题","default":"macOS 27"},
+  {"id":"heroSubtitle","type":"string","label":"首屏副标题","default":"菜单栏，照样收得住。"},
+  {"id":"brand","type":"string","label":"品牌名","default":"ShelterBar"},
+  {"id":"tagline","type":"string","label":"品牌口号","default":"给菜单栏，留一点空白。"},
+  {"id":"site","type":"string","label":"官网","default":"shelterbar.tonyjianchina.chatgpt.site"},
+  {"id":"paper","type":"color","label":"底色","default":"#f5f6f8"},
+  {"id":"ink","type":"color","label":"主文字","default":"#1c2022"},
+  {"id":"mint","type":"color","label":"薄荷绿","default":"#bfe7e4"},
+  {"id":"yellow","type":"color","label":"柠檬黄","default":"#eaf4b0"},
+  {"id":"lavender","type":"color","label":"淡紫","default":"#dcdbf4"},
+  {"id":"endHold","type":"number","label":"结尾停留（秒）","default":4,"min":2,"max":8,"step":0.1,"group":"节奏"}
+]'>
+<head>
+<meta charset="utf-8">
+<title>ShelterBar · macOS 27</title>
+<script src="vendor/gsap.min.js"></script>
+<script src="vendor/om.js"></script>
+<style id="om-fonts">
+  @font-face { font-family: "Noto Sans SC"; src: url("assets/fonts/NotoSansSC-500.woff") format("woff"); font-weight: 500; font-style: normal; }
+  @font-face { font-family: "Noto Sans SC"; src: url("assets/fonts/NotoSansSC-900.woff") format("woff"); font-weight: 900; font-style: normal; }
+</style>
+<style>
+  :root {
+    --paper: #f5f6f8;
+    --ink: #1c2022;
+    --muted: #62696d;
+    --line: #dce1e3;
+    --mint: #bfe7e4;
+    --yellow: #eaf4b0;
+    --lavender: #dcdbf4;
+    --shadow: 0 30px 90px rgba(27, 34, 36, .11), 0 3px 12px rgba(27, 34, 36, .06);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--paper); }
+  body { font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif; }
+  #film {
+    position: relative; width: 100%; height: 100%; overflow: hidden;
+    background: var(--paper); color: var(--ink); font-weight: 500;
+  }
+  .ambient {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(760px 640px at 8% 8%, rgba(191, 231, 228, .42), transparent 67%),
+      radial-gradient(780px 650px at 94% 94%, rgba(220, 219, 244, .48), transparent 68%),
+      linear-gradient(180deg, rgba(255,255,255,.58), rgba(255,255,255,0) 43%);
+  }
+  .grain {
+    position: absolute; inset: 0; opacity: .16; pointer-events: none; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.10'/%3E%3C/svg%3E");
+  }
+  .float-shape { position: absolute; z-index: 1; pointer-events: none; }
+  .float-shape.fs1 { left: -290px; top: 180px; width: 610px; height: 610px; border-radius: 50%; border: 3px solid rgba(122,201,196,.22); background: rgba(191,231,228,.08); }
+  .float-shape.fs2 { right: -340px; bottom: 140px; width: 720px; height: 720px; border-radius: 180px; border: 3px solid rgba(155,151,213,.18); background: rgba(220,219,244,.08); transform: rotate(18deg); }
+  .float-shape.fs3 { left: 155px; bottom: -260px; width: 770px; height: 380px; border-radius: 50%; border: 3px solid rgba(198,214,92,.17); background: rgba(234,244,176,.055); }
+  .top-brand {
+    position: absolute; left: 72px; top: 68px; display: flex; align-items: center; gap: 16px;
+    font-size: 25px; font-weight: 900; letter-spacing: -.6px; z-index: 20;
+  }
+  .top-brand img { width: 52px; height: 52px; border-radius: 13px; box-shadow: 0 8px 20px rgba(0,0,0,.12); }
+  .progress {
+    position: absolute; right: 72px; top: 87px; width: 156px; height: 5px;
+    background: rgba(28,32,34,.10); border-radius: 10px; z-index: 20; overflow: hidden;
+  }
+  .progress i { display: block; width: 100%; height: 100%; background: var(--ink); transform: scaleX(0); transform-origin: left center; }
+  section { position: absolute; inset: 0; z-index: 2; }
+  .scene-hidden { opacity: 0; pointer-events: none; }
+  .eyebrow {
+    display: inline-flex; align-items: center; height: 64px; padding: 0 30px;
+    border-radius: 999px; background: var(--yellow); font-size: 29px; font-weight: 900; letter-spacing: 1px;
+  }
+  h1, h2, h3, p { margin: 0; }
+  .hero-copy { position: absolute; left: 72px; top: 256px; width: 936px; text-align: center; }
+  .hero-copy h1 { margin-top: 38px; font-size: 170px; line-height: .96; letter-spacing: -11px; font-weight: 900; }
+  .hero-copy p { margin-top: 36px; font-size: 48px; line-height: 1.3; letter-spacing: -2px; }
+  .hero-version-dot { display: inline-block; width: 18px; height: 18px; margin-left: 10px; border-radius: 50%; background: #7ac9c4; vertical-align: 2px; }
+  .hero-stage { position: absolute; left: 70px; top: 930px; width: 940px; height: 590px; }
+  .hero-orbit { position: absolute; border: 2px solid rgba(28,32,34,.08); border-radius: 50%; }
+  .hero-orbit.one { width: 690px; height: 690px; left: 125px; top: -76px; }
+  .hero-orbit.two { width: 500px; height: 500px; left: 220px; top: 18px; }
+  .app-icon-hero { position: absolute; width: 178px; height: 178px; left: 381px; top: 106px; border-radius: 42px; box-shadow: 0 30px 55px rgba(22,29,30,.18); z-index: 3; }
+  .hero-chip { position: absolute; display: flex; align-items: center; gap: 12px; height: 68px; padding: 0 24px; border-radius: 22px; background: rgba(255,255,255,.86); border: 1px solid rgba(28,32,34,.08); box-shadow: 0 16px 42px rgba(28,32,34,.09); font-size: 26px; }
+  .hero-chip b { font-weight: 900; }
+  .hero-chip.c1 { left: 52px; top: 102px; transform: rotate(-5deg); }
+  .hero-chip.c2 { right: 42px; top: 224px; transform: rotate(5deg); }
+  .hero-chip.c3 { left: 117px; top: 352px; transform: rotate(3deg); }
+  .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--mint); }
+  .dot.y { background: var(--yellow); }
+  .dot.v { background: var(--lavender); }
+  .actual-shelf {
+    position: absolute; left: 30px; bottom: 4px; width: 880px; height: 132px; object-fit: contain;
+    border-radius: 29px; box-shadow: 0 28px 70px rgba(25,34,36,.15); z-index: 4;
+  }
+  .hero-caption { position: absolute; left: 0; right: 0; bottom: -64px; text-align: center; color: var(--muted); font-size: 24px; }
+
+  .phase-copy { position: absolute; left: 72px; top: 245px; width: 936px; text-align: center; }
+  .phase-copy .mini { font-size: 28px; color: var(--muted); letter-spacing: 2px; }
+  .phase-copy h2 { margin-top: 22px; font-size: 82px; line-height: 1.16; letter-spacing: -4px; font-weight: 900; }
+  .phase-copy p { margin-top: 20px; font-size: 31px; color: var(--muted); }
+  .phase { position: absolute; inset: 0; opacity: 0; }
+  .phase.problem { opacity: 1; }
+  .version-chip {
+    position: absolute; right: 72px; top: 142px; height: 56px; padding: 0 22px; border-radius: 999px;
+    display: flex; align-items: center; gap: 11px; background: var(--yellow); font-size: 24px; font-weight: 900;
+  }
+  .demo-board {
+    position: absolute; left: 56px; top: 670px; width: 968px; height: 820px; border-radius: 56px;
+    background: rgba(255,255,255,.64); border: 1px solid rgba(28,32,34,.08); box-shadow: var(--shadow); overflow: hidden;
+  }
+  .desktop-wall {
+    position: absolute; inset: 0; background:
+      radial-gradient(480px 380px at 12% 84%, rgba(191,231,228,.47), transparent 75%),
+      radial-gradient(500px 420px at 85% 16%, rgba(220,219,244,.52), transparent 75%),
+      linear-gradient(145deg,#fdfdfd,#eef1f2);
+  }
+  .menu-bar {
+    position: absolute; left: 36px; top: 36px; width: 896px; height: 104px; border-radius: 29px;
+    background: rgba(255,255,255,.94); border: 1px solid rgba(28,32,34,.09); box-shadow: 0 18px 48px rgba(25,34,36,.09);
+  }
+  .apple { position: absolute; left: 31px; top: 27px; font-size: 38px; line-height: 1; font-weight: 900; }
+  .app-name { position: absolute; left: 93px; top: 30px; font-size: 28px; font-weight: 900; }
+  .notch {
+    position: absolute; left: 357px; top: -1px; width: 182px; height: 50px;
+    border-radius: 0 0 25px 25px; background: var(--ink);
+  }
+  .menu-icons { position: absolute; right: 25px; top: 22px; display: flex; gap: 12px; align-items: center; }
+  .menu-icon, .shelf-icon, .drag-icon {
+    width: 58px; height: 58px; border-radius: 18px; display: grid; place-items: center;
+    border: 1px solid rgba(28,32,34,.09); background: #fff; font-size: 25px; font-weight: 900; color: var(--ink);
+    box-shadow: 0 5px 14px rgba(24,30,31,.07);
+  }
+  .menu-icon:nth-child(1), .shelf-icon.i1, .drag-icon.i1 { background: var(--mint); }
+  .menu-icon:nth-child(2), .shelf-icon.i2, .drag-icon.i2 { background: var(--yellow); }
+  .menu-icon:nth-child(3), .shelf-icon.i3, .drag-icon.i3 { background: var(--lavender); }
+  .menu-icon:nth-child(4) { background: #edf0f1; }
+  .clock { margin-left: 2px; font-size: 23px; font-weight: 900; letter-spacing: -.5px; }
+  .demo-note {
+    position: absolute; left: 51px; top: 178px; height: 54px; padding: 0 19px; display: flex; align-items: center;
+    border-radius: 18px; background: rgba(255,255,255,.75); color: var(--muted); font-size: 22px;
+  }
+  .shelf-mock {
+    position: absolute; left: 62px; top: 505px; width: 844px; height: 132px; border-radius: 33px;
+    background: rgba(249,250,251,.97); border: 1px solid rgba(28,32,34,.13); box-shadow: 0 28px 75px rgba(20,28,30,.14);
+    display: flex; align-items: center; padding: 0 23px; gap: 18px;
+  }
+  .drawer-mark {
+    width: 64px; height: 64px; border-radius: 17px; background: var(--ink); position: relative; flex: 0 0 auto;
+  }
+  .drawer-mark:before { content: ""; position: absolute; left: 13px; top: 17px; width: 38px; height: 29px; border-radius: 6px 6px 11px 11px; background: var(--mint); }
+  .drawer-mark:after { content: ""; position: absolute; left: 17px; top: 11px; width: 30px; height: 9px; border-radius: 4px; background: var(--yellow); }
+  .shelf-label { min-width: 136px; font-size: 25px; font-weight: 900; }
+  .shelf-label small { display: block; margin-top: 2px; font-size: 19px; color: var(--muted); font-weight: 500; }
+  .separator { width: 1px; height: 70px; background: var(--line); }
+  .shelf-slots { flex: 1; display: flex; gap: 12px; }
+  .shelf-icon { opacity: .16; transform: scale(.82); }
+  .shelf-actions { display: flex; gap: 15px; font-size: 31px; color: var(--muted); }
+  .cursor {
+    position: absolute; left: 0; top: 0; width: 50px; height: 62px; z-index: 30; opacity: 0;
+    filter: drop-shadow(0 4px 5px rgba(0,0,0,.19)); transform-origin: 8px 7px;
+  }
+  .drag-icon { position: absolute; left: 0; top: 0; z-index: 25; opacity: 0; box-shadow: 0 18px 35px rgba(28,32,34,.2); }
+  .popover {
+    position: absolute; left: 435px; top: 250px; width: 364px; padding: 18px; border-radius: 28px;
+    background: rgba(255,255,255,.98); border: 1px solid rgba(28,32,34,.12); box-shadow: 0 30px 70px rgba(20,28,30,.18);
+    opacity: 0; transform: scale(.9); transform-origin: 55% 100%; z-index: 16;
+  }
+  .popover-head { display: flex; align-items: center; gap: 14px; padding: 10px 10px 16px; font-size: 25px; font-weight: 900; }
+  .popover-head .tiny { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; background: var(--lavender); }
+  .menu-row { height: 58px; border-radius: 14px; padding: 0 16px; display: flex; align-items: center; font-size: 23px; }
+  .menu-row.active { background: #ebedef; }
+  .menu-row + .menu-row { margin-top: 5px; }
+  .demo-badge {
+    position: absolute; left: 362px; top: 690px; height: 58px; padding: 0 24px; display: flex; align-items: center;
+    border-radius: 999px; background: var(--ink); color: white; font-size: 23px; font-weight: 900; opacity: 0;
+  }
+
+  .detail-copy { position: absolute; left: 72px; top: 215px; width: 936px; text-align: center; }
+  .detail-copy .eyebrow { background: var(--mint); }
+  .detail-copy h2 { margin-top: 28px; font-size: 76px; line-height: 1.18; letter-spacing: -4px; font-weight: 900; }
+  .feature-grid {
+    position: absolute; left: 72px; top: 570px; width: 936px; display: grid; grid-template-columns: 1fr 1fr; gap: 26px;
+  }
+  .feature-card {
+    min-height: 302px; padding: 34px 32px 30px; border-radius: 37px; background: rgba(255,255,255,.91);
+    border: 1px solid rgba(28,32,34,.09); box-shadow: 0 18px 50px rgba(28,32,34,.08); opacity: 0;
+  }
+  .feature-icon { width: 66px; height: 66px; display: grid; place-items: center; border-radius: 20px; background: var(--mint); font-size: 31px; font-weight: 900; }
+  .feature-card:nth-child(2) .feature-icon, .feature-card:nth-child(5) .feature-icon { background: var(--yellow); }
+  .feature-card:nth-child(3) .feature-icon, .feature-card:nth-child(6) .feature-icon { background: var(--lavender); }
+  .feature-card h3 { margin-top: 24px; font-size: 35px; line-height: 1.2; font-weight: 900; letter-spacing: -1.5px; }
+  .feature-card p { margin-top: 15px; font-size: 24px; line-height: 1.55; color: var(--muted); }
+
+  .privacy-copy { position: absolute; left: 72px; top: 280px; width: 936px; text-align: center; }
+  .privacy-copy h2 { font-size: 92px; line-height: 1.12; letter-spacing: -5px; font-weight: 900; }
+  .privacy-copy > p { margin-top: 27px; font-size: 31px; color: var(--muted); }
+  .privacy-list { position: absolute; left: 116px; top: 780px; width: 848px; display: grid; gap: 24px; }
+  .privacy-item {
+    height: 158px; padding: 0 37px; border-radius: 34px; background: rgba(255,255,255,.93); border: 1px solid rgba(28,32,34,.09);
+    box-shadow: 0 18px 45px rgba(28,32,34,.07); display: flex; align-items: center; gap: 28px; opacity: 0;
+  }
+  .privacy-item i { width: 76px; height: 76px; border-radius: 23px; display: grid; place-items: center; background: var(--mint); font-style: normal; font-size: 35px; }
+  .privacy-item:nth-child(2) i { background: var(--yellow); }
+  .privacy-item:nth-child(3) i { background: var(--lavender); }
+  .privacy-item b { font-size: 40px; font-weight: 900; }
+  .privacy-item span { margin-left: auto; font-size: 26px; color: var(--muted); }
+
+  .end-wrap { position: absolute; left: 72px; top: 250px; width: 936px; text-align: center; }
+  .end-icon { width: 232px; height: 232px; border-radius: 54px; box-shadow: 0 34px 68px rgba(25,32,33,.19); }
+  .end-wrap h2 { margin-top: 44px; font-size: 104px; line-height: 1; letter-spacing: -5px; font-weight: 900; }
+  .end-wrap .tagline { margin-top: 33px; font-size: 45px; line-height: 1.3; }
+  .end-tags { margin-top: 70px; display: flex; justify-content: center; flex-wrap: wrap; gap: 16px; }
+  .end-tags span { height: 64px; padding: 0 25px; border-radius: 999px; display: flex; align-items: center; background: rgba(255,255,255,.88); border: 1px solid rgba(28,32,34,.11); font-size: 25px; }
+  .end-tags span:first-child { background: var(--yellow); font-weight: 900; }
+  .site { margin-top: 72px; font-size: 25px; color: var(--muted); letter-spacing: .2px; }
+  .end-ring { position: absolute; left: 50%; top: 334px; width: 620px; height: 620px; margin-left: -310px; border-radius: 50%; border: 2px solid rgba(28,32,34,.08); }
+  .end-ring:before, .end-ring:after { content: ""; position: absolute; border-radius: 50%; border: 2px solid rgba(28,32,34,.06); }
+  .end-ring:before { inset: 54px; }
+  .end-ring:after { inset: 112px; }
+</style>
+</head>
+<body>
+<div id="film" data-composition-id="film" data-width="1080" data-height="1920" data-fps="30">
+  <audio id="om-sound" src="assets/sound.wav" data-start="0" data-duration="38" data-track-index="8" data-volume="1"></audio>
+  <div class="ambient"></div>
+  <div class="grain"></div>
+  <div class="float-shape fs1"></div><div class="float-shape fs2"></div><div class="float-shape fs3"></div>
+  <div class="top-brand" data-om-id="top-brand"><img src="materials/local-shelterbar/AppIcon.png" alt=""><span data-var-text="brand">ShelterBar</span></div>
+  <div class="progress" data-om-id="progress"><i></i></div>
+
+  <section id="s-hero" data-om-id="hero">
+    <div class="hero-copy">
+      <div class="eyebrow" data-om-id="hero-eyebrow" data-var-text="heroEyebrow">重点适配</div>
+      <h1 data-om-id="hero-title" data-var-text="heroTitle">macOS 27</h1>
+      <p data-om-id="hero-subtitle" data-var-text="heroSubtitle">菜单栏，照样收得住。<span class="hero-version-dot"></span></p>
+    </div>
+    <div class="hero-stage" data-om-id="hero-stage">
+      <div class="hero-orbit one"></div><div class="hero-orbit two"></div>
+      <img class="app-icon-hero" src="materials/local-shelterbar/AppIcon.png" alt="ShelterBar">
+      <div class="hero-chip c1"><span class="dot"></span><b>拖入</b>收纳</div>
+      <div class="hero-chip c2"><span class="dot y"></span><b>点击</b>使用</div>
+      <div class="hero-chip c3"><span class="dot v"></span><b>拖回</b>恢复</div>
+      <img class="actual-shelf" src="materials/shelterbar-shelf.png" alt="ShelterBar 收纳栏">
+      <div class="hero-caption">适配新系统，也保留熟悉的使用方式</div>
+    </div>
+  </section>
+
+  <section id="s-demo" class="scene-hidden" data-om-id="product-demo">
+    <div class="version-chip"><span class="dot"></span>macOS 27</div>
+    <div class="phase-copy">
+      <div class="phase problem"><div class="mini">先把拥挤收起来</div><h2>菜单栏，再挤也不乱。</h2><p>给常驻图标腾出真正需要的空间</p></div>
+      <div class="phase collect"><div class="mini">拖入收纳</div><h2>拖一下，就收好。</h2><p>鼠标放开，图标进入 ShelterBar</p></div>
+      <div class="phase use"><div class="mini">点击使用</div><h2>点一下，原菜单照常打开。</h2><p>无需把图标拖回去，也能继续操作</p></div>
+      <div class="phase restore"><div class="mini">拖回恢复</div><h2>想放回来，也只要拖一下。</h2><p>回到熟悉的位置，随时可逆</p></div>
+    </div>
+    <div class="demo-board" data-om-id="demo-board">
+      <div class="desktop-wall"></div>
+      <div class="menu-bar">
+        <div class="apple">●</div><div class="app-name">Finder</div><div class="notch"></div>
+        <div class="menu-icons">
+          <div class="menu-icon mi1">⌁</div><div class="menu-icon mi2">◆</div><div class="menu-icon mi3">✦</div><div class="menu-icon mi4">◫</div><div class="clock">09:41</div>
+        </div>
+      </div>
+      <div class="demo-note">四枚常驻图标，占满刘海两侧</div>
+      <div class="popover" data-om-id="original-menu">
+        <div class="popover-head"><span class="tiny">✦</span><span>原菜单</span></div>
+        <div class="menu-row active">显示窗口</div><div class="menu-row">偏好设置…</div><div class="menu-row">退出</div>
+      </div>
+      <div class="shelf-mock" data-om-id="shelf">
+        <div class="drawer-mark"></div><div class="shelf-label">收纳栏<small><span id="count">0</span> 个图标</small></div><div class="separator"></div>
+        <div class="shelf-slots"><div class="shelf-icon i1">⌁</div><div class="shelf-icon i2">◆</div><div class="shelf-icon i3">✦</div></div>
+        <div class="shelf-actions"><span>⌖</span><span>•••</span></div>
+      </div>
+      <div class="demo-badge">已恢复到菜单栏</div>
+      <div class="drag-icon i1 d1">⌁</div><div class="drag-icon i2 d2">◆</div><div class="drag-icon i3 d3">✦</div>
+      <svg class="cursor" id="cursor" viewBox="0 0 46 58" data-om-id="cursor"><path d="M3 3 L3 47 L15 36 L23 55 L31 51 L23 33 L40 33 Z" fill="#1c2022" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>
+    </div>
+  </section>
+
+  <section id="s-details" class="scene-hidden" data-om-id="feature-details">
+    <div class="detail-copy"><div class="eyebrow">旧版亮点，一个没少</div><h2>这些细节，也都保留。</h2></div>
+    <div class="feature-grid">
+      <article class="feature-card"><div class="feature-icon">◒</div><h3>刘海屏 · 全屏</h3><p>刘海屏、全屏应用和外接显示器都已适配</p></article>
+      <article class="feature-card"><div class="feature-icon">↻</div><h3>重启也不丢</h3><p>图标缓存到本地，重启后照常显示</p></article>
+      <article class="feature-card"><div class="feature-icon">◐</div><h3>白色图标也清楚</h3><p>白色、单色图标在收纳栏里依然看得清</p></article>
+      <article class="feature-card"><div class="feature-icon">⌖</div><h3>图钉常开</h3><p>收纳栏可以一直固定展开</p></article>
+      <article class="feature-card"><div class="feature-icon">✓</div><h3>升级不用重复授权</h3><p>权限跨版本保留，更新后直接用</p></article>
+      <article class="feature-card"><div class="feature-icon">↗</div><h3>全程用鼠标</h3><p>拖进去、拖回来，不用记快捷键</p></article>
+    </div>
+  </section>
+
+  <section id="s-privacy" class="scene-hidden" data-om-id="privacy">
+    <div class="privacy-copy"><h2>轻量工具，<br>也该让人放心。</h2><p>收纳的是图标，不是你的数据。</p></div>
+    <div class="privacy-list">
+      <div class="privacy-item"><i>◎</i><b>无需账号</b><span>打开就用</span></div>
+      <div class="privacy-item"><i>⌂</i><b>本地保存</b><span>数据留在 Mac</span></div>
+      <div class="privacy-item"><i>∅</i><b>无广告与遥测</b><span>安静，不打扰</span></div>
+    </div>
+  </section>
+
+  <section id="s-end" class="scene-hidden" data-om-id="end-card">
+    <div class="end-ring"></div>
+    <div class="end-wrap">
+      <img class="end-icon" src="materials/local-shelterbar/AppIcon.png" alt="ShelterBar">
+      <h2 data-var-text="brand">ShelterBar</h2>
+      <p class="tagline" data-var-text="tagline">给菜单栏，留一点空白。</p>
+      <div class="end-tags"><span>重点适配 macOS 27</span><span>Apple 芯片</span><span>v0.5.11</span></div>
+      <p class="site" data-var-text="site">shelterbar.tonyjianchina.chatgpt.site</p>
+    </div>
+  </section>
+</div>
+
+<script type="text/vnd.abc" id="om-score">
+X:1
+T:ShelterBar · Room to Breathe
+M:4/4
+L:1/8
+Q:1/4=120
+K:Em
+V:PLK inst=synpluck role=melody gain=0.58
+!mark:hook! !mf! !hit! E2 B2 G2 B2 | E2 B2 A2 G2 |
+!mark:problem! !mp! E2 z2 B2 z2 | G2 z2 A2 B2 |
+!mark:collect! !mf! E B e B G B e B | E B e B A B G B | E2 B2 G2 B2 |
+!mark:use! !mp! E2 z2 G2 B2 | A2 z2 G2 E2 | E2 B2 z4 |
+!mark:restore! !mf! G B e B A B e B | B2 A2 G2 E2 |
+!mark:details! !ff! E B e B G B e B | G B e B A B e B | B e g e B e a e |
+!mark:privacy! !p! E2 z2 G2 z2 | A2 z2 B2 z2 |
+!mark:end! !mf! E2 B2 G2 B2 | !fermata! [EGB]8 |
+V:PAD inst=warmpad gain=0.34
+[EGB]8 | [EGB]8 | [CEG]8 | [DFA]8 | [EGB]8 | [CEG]8 | [DFA]8 | [EGB]8 | [EGB]8 | [CEG]8 | [DFA]8 | [EGB]8 | [CEG]8 | [DFA]8 | [EGB]8 | [CEG]8 | [DFA]8 | [EGB]8 | [EGB]8 |
+V:DR inst=drums kit=pop gain=0.50
+C,,2 ^F,, ^F,, D,,2 ^F,, ^F,, | C,,2 ^F,, ^F,, D,,2 ^F,, ^F,, | C,,2 z2 D,,2 ^F,,2 | C,,2 ^F,,2 D,,2 ^F,,2 | C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,,2 z2 D,,2 ^F,,2 | C,,2 ^F,,2 D,,2 ^F,,2 | C,,2 z2 D,,2 z2 | C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,, ^F,, ^F,, ^F,, D,, ^F,, ^F,, ^F,, | C,,2 z2 D,,2 z2 | C,,2 z2 D,,2 z2 | C,,2 ^F,,2 D,,2 ^F,,2 | C,,2 z2 z4 |
+</script>
+
+<script>
+  const V = OM.vars();
+  document.documentElement.style.setProperty('--paper', V.paper);
+  document.documentElement.style.setProperty('--ink', V.ink);
+  document.documentElement.style.setProperty('--mint', V.mint);
+  document.documentElement.style.setProperty('--yellow', V.yellow);
+  document.documentElement.style.setProperty('--lavender', V.lavender);
+
+  const tl = gsap.timeline({ paused: true, defaults: { ease: 'power3.out' } });
+  const count = document.getElementById('count');
+  const C = '#cursor';
+
+  tl.addLabel('scene:hook', 0)
+    .set('.progress i', { scaleX: 0 }, 0)
+    .to('.progress i', { scaleX: 1, duration: 38, ease: 'none' }, 0)
+    .fromTo('.fs1', { x: -90, y: 0, rotate: -10 }, { x: 620, y: 180, rotate: 120, duration: 6.333, repeat: 5, yoyo: true, ease: 'sine.inOut' }, 0)
+    .fromTo('.fs2', { x: 40, y: 90, rotate: 18 }, { x: -690, y: -260, rotate: -125, duration: 9.5, repeat: 3, yoyo: true, ease: 'sine.inOut' }, 0)
+    .fromTo('.fs3', { x: -150, y: 0, scale: .92 }, { x: 210, y: -280, scale: 1.15, duration: 4.75, repeat: 7, yoyo: true, ease: 'sine.inOut' }, 0)
+    .fromTo('.hero-copy', { x: -92, y: -38, scale: .92 }, { x: 0, y: 0, scale: 1, duration: .82, ease: 'expo.out' }, 0)
+    .fromTo('.hero-stage', { x: 76, y: 155, scale: .78 }, { x: 0, y: 0, scale: 1.015, duration: .95, ease: 'expo.out' }, 0)
+    .fromTo('#s-hero', { x: -54 }, { x: 44, duration: 3.5, ease: 'none' }, 0)
+    .to('.hero-copy h1', { scale: 1.025, duration: .34, yoyo: true, repeat: 1, ease: 'power2.inOut' }, .16)
+    .fromTo('.app-icon-hero', { y: 10 }, { y: -8, duration: 1.5, yoyo: true, repeat: 1, ease: 'sine.inOut' }, .2)
+    .fromTo('.actual-shelf', { y: 16 }, { y: 0, duration: .75, ease: 'back.out(1.3)' }, .18)
+    .fromTo('.hero-chip', { y: 10 }, { y: -6, duration: 1.5, stagger: .18, yoyo: true, repeat: 1, ease: 'sine.inOut' }, .6)
+    .to('.hero-stage', { y: -24, scale: 1.065, duration: 2.62, ease: 'none' }, .91)
+    .to('.hero-copy', { y: -12, scale: 1.018, duration: 2.75, ease: 'none' }, .72)
+    .set('#s-hero', { opacity: 0 }, 4);
+
+  tl.addLabel('scene:problem', 4)
+    .set('#s-demo', { opacity: 1, pointerEvents: 'auto' }, 4)
+    .fromTo('#s-demo', { x: -42 }, { x: 42, duration: 3.55, ease: 'none' }, 4)
+    .fromTo('.demo-board', { y: 45, scale: .96 }, { y: 0, scale: 1, duration: .75, ease: 'expo.out' }, 4)
+    .fromTo('.version-chip', { y: -16, opacity: 0 }, { y: 0, opacity: 1, duration: .5 }, 4.1)
+    .to('.demo-board', { y: -22, scale: 1.038, duration: 3.18, ease: 'none' }, 4.76)
+    .to('.phase.problem', { y: -13, scale: 1.018, duration: 3.45, ease: 'none' }, 4.2)
+    .to('.menu-icons', { x: -60, duration: .9, ease: 'power2.inOut' }, 4.7)
+    .to('.menu-icons', { x: -106, duration: .8, ease: 'power2.inOut' }, 5.7)
+    .to('.demo-note', { backgroundColor: '#eaf4b0', color: '#1c2022', duration: .28 }, 6.55);
+
+  tl.addLabel('scene:collect', 8)
+    .to('.phase.problem', { opacity: 0, y: -18, duration: .28 }, 7.68)
+    .to('#s-demo', { x: -34, duration: 5.55, ease: 'none' }, 8)
+    .fromTo('.phase.collect', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: .38 }, 7.88)
+    .to('.demo-board', { x: 12, y: -40, scale: 1.075, duration: 5.5, ease: 'none' }, 8.05)
+    .to('.phase.collect', { y: -14, scale: 1.024, duration: 5.48, ease: 'none' }, 8.1)
+    .to('.demo-note', { opacity: 0, duration: .25 }, 8)
+    .set(C, { opacity: 1, x: 650, y: 85, scale: 1 }, 8.22)
+    .to(C, { x: 661, y: 79, duration: .42 }, 8.28)
+    .to(C, { scale: .82, duration: .10, yoyo: true, repeat: 1 }, 8.72)
+    .set('.d1', { opacity: 1, x: 671, y: 66 }, 8.82)
+    .to([C, '.d1'], { x: 320, y: 508, duration: .86, ease: 'power2.inOut' }, 8.9)
+    .set('.d1', { opacity: 0 }, 9.78)
+    .set('.mi1', { opacity: .18 }, 9.78)
+    .to('.shelf-icon.i1', { opacity: 1, scale: 1, duration: .36, ease: 'back.out(1.6)', onStart: () => { count.textContent = '1'; } }, 9.76)
+    .to(C, { x: 715, y: 82, duration: .48 }, 10.15)
+    .to(C, { scale: .82, duration: .10, yoyo: true, repeat: 1 }, 10.63)
+    .set('.d2', { opacity: 1, x: 725, y: 69 }, 10.73)
+    .to([C, '.d2'], { x: 389, y: 508, duration: .82, ease: 'power2.inOut' }, 10.8)
+    .set('.d2', { opacity: 0 }, 11.64)
+    .set('.mi2', { opacity: .18 }, 11.64)
+    .to('.shelf-icon.i2', { opacity: 1, scale: 1, duration: .36, ease: 'back.out(1.6)', onStart: () => { count.textContent = '2'; } }, 11.62)
+    .to(C, { x: 766, y: 82, duration: .42 }, 11.94)
+    .to(C, { scale: .82, duration: .10, yoyo: true, repeat: 1 }, 12.36)
+    .set('.d3', { opacity: 1, x: 777, y: 69 }, 12.46)
+    .to([C, '.d3'], { x: 458, y: 508, duration: .82, ease: 'power2.inOut' }, 12.53)
+    .set('.d3', { opacity: 0 }, 13.36)
+    .set('.mi3', { opacity: .18 }, 13.36)
+    .to('.shelf-icon.i3', { opacity: 1, scale: 1, duration: .36, ease: 'back.out(1.6)', onStart: () => { count.textContent = '3'; } }, 13.34)
+    .to(C, { opacity: 0, duration: .18 }, 13.7);
+
+  tl.addLabel('scene:use', 14)
+    .to('.phase.collect', { opacity: 0, y: -18, duration: .28 }, 13.7)
+    .to('#s-demo', { x: 38, duration: 5.5, ease: 'none' }, 14)
+    .fromTo('.phase.use', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: .38 }, 13.92)
+    .to('.demo-board', { x: -10, y: -18, scale: 1.038, duration: 5.45, ease: 'none' }, 14.05)
+    .to('.phase.use', { y: -12, scale: 1.022, duration: 5.45, ease: 'none' }, 14.08)
+    .set(C, { opacity: 1, x: 474, y: 524, scale: 1 }, 14.5)
+    .to(C, { x: 459, y: 510, duration: .35 }, 14.62)
+    .to(C, { scale: .82, duration: .12, yoyo: true, repeat: 1 }, 15.02)
+    .to('.shelf-icon.i3', { scale: .86, duration: .12, yoyo: true, repeat: 1 }, 15.02)
+    .to('.popover', { opacity: 1, scale: 1, duration: .44, ease: 'back.out(1.35)' }, 15.16)
+    .to(C, { x: 598, y: 365, duration: .7 }, 16.1)
+    .to('.menu-row.active', { backgroundColor: '#bfe7e4', duration: .28 }, 16.72)
+    .to(C, { scale: .82, duration: .12, yoyo: true, repeat: 1 }, 17.08)
+    .to('.popover', { opacity: 0, scale: .94, duration: .35, ease: 'power2.in' }, 18.45)
+    .to(C, { opacity: 0, duration: .18 }, 18.7);
+
+  tl.addLabel('scene:restore', 20)
+    .to('.phase.use', { opacity: 0, y: -18, duration: .28 }, 19.7)
+    .to('#s-demo', { x: -24, duration: 3.45, ease: 'none' }, 20)
+    .fromTo('.phase.restore', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: .38 }, 19.92)
+    .to('.demo-board', { x: 8, y: -34, scale: 1.065, duration: 3.42, ease: 'none' }, 20.05)
+    .to('.phase.restore', { y: -12, scale: 1.022, duration: 3.4, ease: 'none' }, 20.08)
+    .set(C, { opacity: 1, x: 472, y: 524, scale: 1 }, 20.55)
+    .to(C, { scale: .82, duration: .12, yoyo: true, repeat: 1 }, 20.9)
+    .set('.d3', { opacity: 1, x: 458, y: 508 }, 21.02)
+    .to('.shelf-icon.i3', { opacity: .16, scale: .82, duration: .22, onStart: () => { count.textContent = '2'; } }, 21.03)
+    .to([C, '.d3'], { x: 778, y: 69, duration: 1.15, ease: 'power2.inOut' }, 21.14)
+    .set('.d3', { opacity: 0 }, 22.3)
+    .to('.mi3', { opacity: 1, duration: .3 }, 22.28)
+    .to('.demo-badge', { opacity: 1, y: -12, duration: .4, ease: 'back.out(1.5)' }, 22.5)
+    .to(C, { opacity: 0, duration: .18 }, 22.72)
+    .set('#s-demo', { opacity: 0, pointerEvents: 'none' }, 24);
+
+  tl.addLabel('scene:details', 24)
+    .set('#s-details', { opacity: 1, pointerEvents: 'auto' }, 24)
+    .fromTo('#s-details', { x: -38 }, { x: 38, duration: 5.48, ease: 'none' }, 24)
+    .fromTo('.detail-copy', { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: .5 }, 24.02)
+    .fromTo('.feature-grid', { y: 22, scale: .965 }, { y: -16, scale: 1.02, duration: 5.38, ease: 'none' }, 24.05)
+    .to('.detail-copy', { y: -14, scale: 1.02, duration: 5.3, ease: 'none' }, 24.1)
+    .fromTo('.feature-card', { opacity: 0, y: 58, scale: .93, rotate: -1.5 }, { opacity: 1, y: 0, scale: 1, rotate: 0, duration: .5, stagger: .28, ease: 'back.out(1.25)' }, 24.52)
+    .set('#s-details', { opacity: 0, pointerEvents: 'none' }, 30);
+
+  tl.addLabel('scene:privacy', 30)
+    .set('#s-privacy', { opacity: 1, pointerEvents: 'auto' }, 30)
+    .fromTo('#s-privacy', { x: 34 }, { x: -34, duration: 3.48, ease: 'none' }, 30)
+    .fromTo('.privacy-copy', { opacity: 0, y: 28 }, { opacity: 1, y: 0, duration: .55 }, 30.03)
+    .fromTo('.privacy-list', { y: 30, scale: .965 }, { y: -12, scale: 1.025, duration: 3.38, ease: 'none' }, 30.08)
+    .to('.privacy-copy', { y: -13, scale: 1.02, duration: 3.25, ease: 'none' }, 30.18)
+    .fromTo('.privacy-item', { opacity: 0, x: -42 }, { opacity: 1, x: 0, duration: .48, stagger: .38, ease: 'expo.out' }, 30.45)
+    .set('#s-privacy', { opacity: 0, pointerEvents: 'none' }, 34);
+
+  tl.addLabel('scene:end', 34)
+    .set('#s-end', { opacity: 1, pointerEvents: 'auto' }, 34)
+    .fromTo('#s-end', { x: -28, scale: .975 }, { x: 0, scale: 1.055, duration: 3.95, ease: 'none' }, 34)
+    .fromTo('.end-ring', { scale: .72, opacity: 0 }, { scale: 1, opacity: 1, duration: 1.1, ease: 'expo.out' }, 34)
+    .fromTo('.end-icon', { y: 60, scale: .72, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: .78, ease: 'back.out(1.35)' }, 34.06)
+    .fromTo('.end-wrap h2, .end-wrap .tagline', { opacity: 0, y: 25 }, { opacity: 1, y: 0, duration: .55, stagger: .10 }, 34.58)
+    .fromTo('.end-tags span', { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: .45, stagger: .09, ease: 'back.out(1.2)' }, 35.08)
+    .fromTo('.site', { opacity: 0 }, { opacity: 1, duration: .45 }, 35.58)
+    .to('.end-wrap', { y: -16, scale: 1.026, duration: 3.15, ease: 'none' }, 34.82)
+    .to('.end-ring', { scale: 1.08, rotate: 10, duration: 2.85, ease: 'none' }, 35.12)
+    .to({}, { duration: V.endHold }, 34);
+
+  OM.sfx('whoosh', 4.02, { gain: .42 });
+  OM.sfx('pop', 9.78, { gain: .5, note: 1, pan: -.3 });
+  OM.sfx('pop', 11.64, { gain: .5, note: 3 });
+  OM.sfx('pop', 13.36, { gain: .52, note: 5, pan: .3 });
+  OM.sfx('click', 15.04, { gain: .42 }); OM.sfx('paper', 15.32, { gain: .34 }); OM.sfx('tick', 17.1, { gain: .32 });
+  OM.sfx('reverse', 22.26, { gain: .38, dur: 1.1 }); OM.sfx('ding', 22.34, { gain: .46, note: 5 });
+  OM.sfx('riser', 24.54, { gain: .38, dur: .8 });
+  [24.95,25.51,26.07].forEach((t, i) => OM.sfx(i % 2 ? 'pop' : 'thud', t, { gain: .34 + i * .025, note: i + 2, pan: -.4 + i * .4 }));
+  OM.sfx('tick', 31.10, { gain: .28, note: 3 });
+  OM.sfx('chime', 34.36, { gain: .52, note: 5 });
+
+  window.__timelines['film'] = tl;
+</script>
+</body>
+</html>
