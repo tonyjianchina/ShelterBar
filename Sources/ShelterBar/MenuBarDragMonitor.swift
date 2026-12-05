@@ -1,7 +1,7 @@
 import AppKit
 import ShelterBarCore
 
-/// Registered on the main run loop; the callback does no AX queries or I/O.
+/// Registered on the main run loop. Unrelated events bypass permission checks.
 @MainActor
 final class MenuBarDragMonitor {
     static let syntheticEventTag: Int64 = 0x5348454C544552
@@ -109,41 +109,46 @@ final class MenuBarDragMonitor {
 
     @discardableResult
     func consume(_ type: CGEventType, event: CGEvent) -> Bool {
-        guard hasEventAccess() else {
-            gesture.cancel()
-            activeID = nil
-            return false
-        }
         guard event.getIntegerValueField(.eventSourceUserData) != Self.syntheticEventTag else { return false }
         let point = event.location
         switch type {
         case .leftMouseDown:
             guard enabled, !event.flags.contains(.maskCommand),
-                  let item = itemFrames.first(where: { $0.frame.contains(point) }) else { return false }
+                  let item = itemFrames.first(where: { $0.frame.contains(point) }),
+                  checkEventAccess() else { return false }
             gesture.begin(itemID: item.id, at: point)
             activeID = item.id
             return true
         case .leftMouseDragged:
-            guard gesture.isTracking else { return false }
+            guard gesture.isTracking, checkEventAccess() else { return false }
             gesture.move(to: point)
             if gesture.isDragging, !gesture.isCancelled, let activeID { onDrag?(activeID, point) }
             return true
         case .leftMouseUp:
-            guard let outcome = gesture.finish(at: point, shelf: shelfFrame) else { return false }
+            guard gesture.isTracking, checkEventAccess(),
+                  let outcome = gesture.finish(at: point, shelf: shelfFrame) else { return false }
             activeID = nil
             // Let this mouse-up leave the tap before starting a new synthetic gesture.
             DispatchQueue.main.async { [weak self] in self?.onOutcome?(outcome) }
             return true
         case .keyDown:
-            if gesture.isTracking, event.getIntegerValueField(.keyboardEventKeycode) == 53 {
-                // Keep the pair tracked until mouse-up, but make collection impossible.
-                gesture.cancelUntilRelease()
-                onOutcome?(.cancel)
-                return true
-            }
-            return false
+            guard gesture.isTracking, event.getIntegerValueField(.keyboardEventKeycode) == 53,
+                  checkEventAccess() else { return false }
+            // Keep the pair tracked until mouse-up, but make collection impossible.
+            gesture.cancelUntilRelease()
+            onOutcome?(.cancel)
+            return true
         default:
             return false
         }
+    }
+
+    private func checkEventAccess() -> Bool {
+        guard hasEventAccess() else {
+            gesture.cancel()
+            activeID = nil
+            return false
+        }
+        return true
     }
 }

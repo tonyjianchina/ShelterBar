@@ -114,6 +114,23 @@ func staleOffMenuBarHitFrameDoesNotConsumeDesktopClick() {
     #expect(!monitor.gesture.isTracking)
 }
 
+@Test("ordinary mouse events never wait for an input permission check")
+@MainActor
+func unrelatedMouseEventsSkipPermissionPreflight() {
+    var permissionChecks = 0
+    let monitor = MenuBarDragMonitor(hasEventAccess: {
+        permissionChecks += 1
+        return true
+    })
+    let point = CGPoint(x: 800, y: 488)
+    for type: CGEventType in [.leftMouseDown, .leftMouseDragged, .leftMouseUp] {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type,
+                            mouseCursorPosition: point, mouseButton: .left)!
+        #expect(!monitor.consume(type, event: event))
+    }
+    #expect(permissionChecks == 0)
+}
+
 @Test("a user-disabled event tap is never immediately re-enabled from stale permission state")
 @MainActor
 func userDisabledTapFailsOpen() {
