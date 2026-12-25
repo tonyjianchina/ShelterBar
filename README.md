@@ -4,7 +4,7 @@
 
 菜单栏太挤时，把暂时不用的图标拖进 ShelterBar。需要时点开原来的菜单，或者再拖回顶部。没有账号、广告或遥测，布局和图标缓存只保存在本机。
 
-[官网](https://shelterbar.zhengjian.me/) · [下载 v0.5.19](https://github.com/tonyjianchina/ShelterBar/releases/tag/v0.5.19) · [反馈问题](https://github.com/tonyjianchina/ShelterBar/issues)
+[官网](https://shelterbar.c6silab.com/) · [下载 v0.5.19](https://github.com/tonyjianchina/ShelterBar/releases/tag/v0.5.19) · [反馈问题](https://github.com/tonyjianchina/ShelterBar/issues)
 
 ## macOS 27 重点适配
 
