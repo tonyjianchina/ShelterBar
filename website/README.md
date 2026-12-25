@@ -17,7 +17,7 @@ It opens an empty shelf and drags three menu-bar glyphs into it in a loop.
 The animation pauses offscreen, supports a pause control, and shows its final
 state when reduced motion is requested.
 
-The official site at `shelterbar.zhengjian.me` serves its static files from
+The official site at `shelterbar.c6silab.com` serves its static files from
 `/opt/shelterbar/current`. Apply changes to the relevant files so the existing
 `/privacy/` page remains available. The site uses no external web fonts,
 analytics, third-party scripts, or account sign-in.
